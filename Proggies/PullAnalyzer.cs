@@ -77,7 +77,7 @@ public sealed partial class PullAnalyzer
     private const uint TowerMissed = 31494;
     private static readonly HashSet<uint> Blaster = [31495, 31496, 31497, 31498, 31641, 32373, 32374];
     private static readonly HashSet<uint> FlameThrower = [31501, 32368];
-    private const uint Puddle = 31500, Missile = 31502, LineStack = 31503, TankCone = 31504, SpreadLaser = 31505;
+    private const uint Puddle = 31500, Missile = 31502, LineStack = 31503, TankCone = 31504, SpreadLaser = 31505, AtomicRay = 31480;
     private static readonly int[] TetherNumber = [3, 4, 1, 2]; // who holds the tethers while number 1, 2, 3, 4 soak
     private static readonly Vector2 Center = new(100, 100);
 
@@ -160,7 +160,7 @@ public sealed partial class PullAnalyzer
             : cause == null && Walled(first!) ? $"{Stage(at)} | {Nicks(deaths.Where(d => d.T >= first!.T && d.T < first.T + 10 && Walled(d)).Select(d => d.Id).Distinct())} walled it, no mistake seen before that"
             : cause == null ? $"{Stage(at)} | {Nick(first!.Id)} died to {Killer(first, false)}, cause unclear"
             : $"{Stage(cause.T)} | {cause.Sure switch { Sureness.Likely => "probably: ", Sureness.Unsure => "maybe: ", _ => "" }}{cause.Brief}";
-        var advice = mine == null ? cause == null ? "No mistake from you that I could see" : cause.Kind == "hp" ? cause.Tip : "Not on you"
+        var advice = mine == null ? cause == null ? "No mistake from you that I could see" : cause.Kind is "hp" or "enrage" ? cause.Tip : "Not on you"
             : mine == cause ? $"FIX: {mine.Tip}"
             : $"{(mine.Sure == Sureness.Unsure ? "MAYBE YOU TOO" : "YOU TOO")}: {mine.Brief}. FIX: {mine.Tip}";
         var faults = new List<(double T, uint Who, string Kind)>();
@@ -275,7 +275,7 @@ public sealed partial class PullAnalyzer
             foreach (var h in t.Hits.Where(h => number.GetValueOrDefault(h.Id) is var n && n != 0 && n != turn))
             {
                 intruded.Add(Side(t));
-                Add(at, Sureness.Sure, [h.Id], "tower-number", $"{Who(h.Id)} had number {number[h.Id]} but stood in a number {turn} tower", $"{Nick(h.Id)} took a number {turn} tower, but had number {number[h.Id]}", "check your number before you soak");
+                Add(at, Sureness.Sure, [h.Id], "tower-number", $"{Who(h.Id)} had number {number[h.Id]} but stood in a number {turn} tower", $"{Nick(h.Id)} took a number {turn} tower, but had number {number[h.Id]}", t.Hits.Any(x => pair.Contains(x.Id)) ? "wait behind the tower, not in it" : "check your number before you soak");
             }
 
         foreach (var p in pair.Where(p => Alive(p, at) && !soaked.Any(t => t.Hits.Any(h => h.Id == p))))
@@ -374,7 +374,7 @@ public sealed partial class PullAnalyzer
             var soaking = others.Where(o => towers.Any(t => t.Hits.Any(h => h.Id == o))).ToList();
             if (distance < 12) Add(b.T, Sureness.Likely, [holder], "tether-short", $"{Who(holder)} {Was(holder)} only {distance:0}y out with the tether and hit {Names(others)}", $"{Own(holder)} tether was only {distance:0}y out", "run it out to 15y");
             else if (soaking.Count == others.Count) Add(b.T, Sureness.Likely, [holder], "tether-short", $"{Whose(holder)} tether was too close to the tower and hit {Names(others)}", $"{Own(holder)} tether hit {Nicks(others)} in the tower", "run it farther from the tower");
-            else Add(b.T, Sureness.Likely, [.. others.Except(soaking)], "tether-near", $"{Names(others.Except(soaking))} stood within 15y of {Whose(holder)} tether", $"{Nicks(others.Except(soaking))} too close to {Own(holder)} tether", "stay 15y away from tethers");
+            else Add(b.T, Sureness.Likely, [.. others.Except(soaking)], "tether-near", $"{Names(others.Except(soaking))} stood within 15y of {Whose(holder)} tether", $"{Nicks(others.Except(soaking))} too close to {Own(holder)} tether", sides.Count == 2 ? $"wait by the {Cardinals[sides[0]]} and {Cardinals[sides[1]]} towers, 15y away from tethers" : "stay 15y away from tethers");
         }
     }
 
@@ -406,23 +406,75 @@ public sealed partial class PullAnalyzer
                 Add(e.T, Sureness.Likely, both, "line-missile", $"{Names(both)} had a missile but stood in the laser stack's lane, so both hit", $"{Nicks(both)} had a missile but stood in the laser lane", "with a missile, spread away from both lasers");
             else if (e.Action == TankCone && hit.Where(p => Role(p) != 'T').ToList() is { Count: > 0 } eaten) Cone(e, eaten);
             else if (e.Action == SpreadLaser && hit.Count > 1 && hit.Any(p => Role(p) != 'T')) // tanks share them on purpose with invulnerability
-                Add(e.T, Sureness.Likely, [.. hit], "laser", $"{Names(hit)} stood too close for the final lasers", $"{Nicks(hit)} too close for the lasers", "spread to your own spot");
+                Laser(e, hit);
         }
         foreach (var e in pull.Effects.Where(e => e.Action == Puddle && e.Place != null && e.T >= from && e.T < from + 75)) InFront(e);
         Invulns([.. pull.Effects.Where(e => e.Action == TankCone && e.T >= from && e.T < from + 75)]);
+        Enrage(from);
     }
 
-    /// <summary>Tanks who share the cones do it with invulnerability, so a hit that hurts means it was not up. Says nothing when nobody does it that way.</summary>
+    /// <summary>Atomic Ray ends phase 1 when Omega is still alive.</summary>
+    private void Enrage(double from)
+    {
+        if (pull.Effects.FirstOrDefault(e => e.Action == AtomicRay && e.T >= from && e.T < from + 75 && e.Hits.Length > 0) is not { } ray) return;
+        var foes = pull.Track.LastOrDefault(t => t.T <= ray.T && t.T > ray.T - 2)?.Foes?.Values.Where(f => !f.Extra).ToList();
+        var left = foes is [var omega] && omega.Hp > 0 ? $"Omega had {omega.Hp}% HP left" : "Omega was still alive";
+        stages.Add((ray.T - 1, ray.T + 10, "P1 ENRAGE"));
+        explains[AtomicRay] = ["enrage"];
+        Add(ray.T, Sureness.Sure, [], "enrage", $"enrage, {left}", left, "Not enough damage in P1");
+    }
+
+    /// <summary>Where everybody stands for the final lasers, in degrees clockwise from north.</summary>
+    private static readonly Dictionary<string, (int Angle, string Name)> LaserSpots = new()
+    {
+        ["H1"] = (270, "west"), ["M1"] = (235, "south-west"), ["R1"] = (200, "south, a bit west"), ["R2"] = (160, "south, a bit east"), ["M2"] = (122, "south-east"), ["H2"] = (88, "east"),
+    };
+
+    /// <summary>Two in one laser: on the one who left their spot, if the rest of the group stands the LPDU way.</summary>
+    private void Laser(PullEffect e, List<uint> hit)
+    {
+        double? Away(uint p) => LaserSpots.TryGetValue(spots[p], out var spot) && e.Positions.TryGetValue(p, out var at) ? Math.Abs(Turn(At(spot.Angle), at)) : null;
+        static Vector2 At(int angle) => Center + new Vector2(MathF.Sin(angle * MathF.PI / 180), -MathF.Cos(angle * MathF.PI / 180));
+        var off = hit.Where(p => Away(p) > 20).ToList();
+        if (off.Count == 1 && hit.All(p => p == off[0] || Away(p) < 12) && players.Keys.Count(p => p != off[0] && Away(p) < 15) >= 4)
+        {
+            var (who, name) = (off[0], LaserSpots[spots[off[0]]].Name);
+            Add(e.T, guessed.Contains(who) ? Sureness.Unsure : Sureness.Likely, [who], "laser-spot", $"{Who(who)} left the {name} spot for the final lasers and shared one with {Names(hit.Where(p => p != who))}",
+                $"{Nick(who)} was off the laser spot, belonged {name}", $"spread {name}, inside the hitbox");
+        }
+        else Add(e.T, Sureness.Likely, [.. hit], "laser", $"{Names(hit)} stood too close for the final lasers", $"{Nicks(hit)} too close for the lasers", "spread to your own spot");
+    }
+
+    /// <summary>Where a group starts Pantokrator: north or south, a step clockwise when the first flames burn there. Null after the first stacks.</summary>
+    private string? Start(List<uint>[]? teams, uint player, double t)
+    {
+        var group = teams == null || t > pantoStart + 1 ? -1 : Array.FindIndex(teams, g => g.Contains(player));
+        if (group < 0 || pull.Effects.FirstOrDefault(e => FlameThrower.Contains(e.Action) && e.T >= pantoFrom)?.Angle is not { } flames) return null;
+        var fromNorth = Math.Abs(Math.IEEERemainder(flames * 180 / Math.PI, 180));
+        return fromNorth < 15 ? $"{(group == 0 ? "east" : "west")}, flames were north and south" : group == 0 ? "north" : "south";
+    }
+
+    /// <summary>
+    /// Tanks who share the cones do it with invulnerability. Hallowed Ground and Superbolide show no damage, Holmgang and Living Dead show all of it
+    /// and keep the tank alive, so only a big hit that also killed means it was not up. Nobody dies in the sim, there the damage has to do.
+    /// Says nothing when the tanks don't do it that way.
+    /// </summary>
     private void Invulns(List<PullEffect> cones)
     {
         const int hurts = 200_000; // the second of a pair does far more than the first
-        if (!cones.Any(e => e.Hits.Any(h => h.Damage == 0 && Role(h.Id) == 'T'))) return;
+        if (cones.Count == 0) return;
+        bool Died(uint id, double t) => pull.Deaths.Any(d => d.Id == id && d.T > t - 0.3 && d.T < t + 1.5);
+        bool Up(PullEffect e, PullHit h) => Role(h.Id) == 'T' && (h.Damage == 0 || h.Damage > hurts && !pull.Sim && !Died(h.Id, e.T));
+        bool Down(PullEffect e, PullHit h) => players.ContainsKey(h.Id) && Role(h.Id) == 'T' && h.Damage > hurts && (pull.Sim || Died(h.Id, e.T));
+        var first = cones.Where(e => e.T < cones[0].T + 0.5).ToList();
+        var stacked = first.Count > 1 && first.All(e => e.Hits.Count(h => players.ContainsKey(h.Id) && Role(h.Id) == 'T') == 2);
+        if (!stacked && !cones.Any(e => e.Hits.Any(h => players.ContainsKey(h.Id) && Up(e, h)))) return;
         foreach (var e in cones)
-            foreach (var h in e.Hits.Where(h => h.Damage > hurts && Role(h.Id) == 'T' && Alive(h.Id, e.T)))
+            foreach (var h in e.Hits.Where(h => Down(e, h) && Alive(h.Id, e.T)))
             {
                 if (mistakes.Any(m => m.Kind == "invuln" && m.Who.Contains(h.Id))) continue;
                 var number = (int)Math.Round((e.T - cones[0].T) / 2.08) + 1;
-                var early = cones.Any(c => c.T < e.T - 1 && c.Hits.Any(x => x.Id == h.Id && x.Damage == 0));
+                var early = cones.Any(c => c.T < e.T - 1 && c.Hits.Any(x => x.Id == h.Id && Up(c, x)));
                 Add(e.T, Sureness.Likely, [h.Id], "invuln",
                     early ? $"{Own(h.Id)} invuln ran out before tank cone {number} of 5" : $"{Who(h.Id)} had no invuln up for tank cone {number} of 5",
                     early ? $"{Own(h.Id)} invuln ran out before tank cone {number}/5" : $"{Nick(h.Id)} had no invuln for tank cone {number}/5",
@@ -496,7 +548,8 @@ public sealed partial class PullAnalyzer
         var crowd = line.Hits.Select(h => h.Id).Where(players.ContainsKey).ToList();
         var here = teams?.Select(t => t.Where(crowd.Contains).ToList()).OrderBy(t => t.Count).ToArray();
         if (here != null && here[0].Count > 0 && here[0].Count < here[1].Count)
-            Add(line.T, Sureness.Likely, [.. here[0]], "line-side", $"both line stacks hit the same {crowd.Count} people; {Names(here[0])} should have been with the other group", $"{Nicks(here[0])} stacked with the wrong group", "stack with your own group, on the opposite side");
+            Add(line.T, Sureness.Likely, [.. here[0]], "line-side", $"both line stacks hit the same {crowd.Count} people; {Names(here[0])} should have been with the other group", $"{Nicks(here[0])} stacked with the wrong group",
+                Start(teams, here[0][0], line.T) is { } start && here[0].All(p => Start(teams, p, line.T) == start) ? $"your group starts {start}" : "stack with your own group, on the opposite side");
         else Add(line.T, Sureness.Unsure, [], "line-side", $"both line stacks hit the same {crowd.Count} people ({Names(crowd)})", "both groups stacked on the same side", "");
     }
 
@@ -565,7 +618,8 @@ public sealed partial class PullAnalyzer
         if (astray.Count > 0) text += $" ({Names(astray)} went to the other one)";
         if (dead.Count > 0) text += $"{(missing.Count > 0 ? "," : ":")} {Names(dead)} already dead";
         Add(line.T, missing.Count > 0 ? Sureness.Likely : Sureness.Sure, [.. missing], missing.Count > 0 ? "line-missing" : "line-short", text,
-            missing.Count > 0 ? $"{Nicks(missing)} missing from {Own(hit[0])} line stack" : dead.Count > 0 ? $"line stack too small, {Nicks(dead)} dead" : $"only {hit.Count} in {Own(hit[0])} line stack", "get into the line stack");
+            missing.Count > 0 ? $"{Nicks(missing)} missing from {Own(hit[0])} line stack" : dead.Count > 0 ? $"line stack too small, {Nicks(dead)} dead" : $"only {hit.Count} in {Own(hit[0])} line stack",
+            missing.Count > 0 && Start(teams, missing[0], line.T) is { } start ? $"get into the line stack, your group starts {start}" : "get into the line stack");
     }
 
     private void AssignSpots(string mySpot, IReadOnlyDictionary<string, string> named)
