@@ -140,7 +140,7 @@ public sealed unsafe class PullRecorder : IDisposable
             foreach (var s in p.StatusList)
             {
                 if (InLine.TryGetValue(s.StatusId, out var n)) withNumber[p.EntityId] = n;
-                if (s.StatusId is MidGlitch or FarGlitch) pull.FarGlitch = s.StatusId == FarGlitch;
+                if (s.StatusId is MidGlitch or FarGlitch) pull.FarGlitch ??= s.StatusId == FarGlitch; // the first one is P2, Sigma has it again
             }
         }
         NoteDebuffs(party);
