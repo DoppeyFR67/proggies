@@ -112,6 +112,17 @@ static class Phase4Tests
         { var x = new Try(); x.Stack[0][M1] = Try.South(false); x.Stack[0][R1] = Try.South(false); var r = x.Report(); check("p4 two on the wrong side", r.Mistakes.Count == 2 && r.Mistakes.All(m => m.Kind == "p4-side") && r.Mistakes.SelectMany(m => m.Who).Order().SequenceEqual([M1, R1]), r); }
         { var x = new Try(); x.Stack[0][R1] = On(330); Only("one not in the stack", x, "p4-missing", Sureness.Likely, R1); }
         { var x = new Try(); x.Stack[0][H1] = On(330); Only("marked player not south", x, "p4-late", Sureness.Likely, H1); }
+        { var x = new Try(); x.Stack[0][H1] = Try.South(false); Only("marked player on the wrong side: not on the people there", x, "p4-side", Sureness.Likely, H1); }
+        { var x = new Try(); x.Stack[0][H1] = On(185); Only("marked player due south, group on its spot", x, "p4-late", Sureness.Likely, H1); }
+        { var x = new Try().Both(3, MT, M2); foreach (var p in new[] { R1, H1, M1 }) x.Stack[2][p] = Try.South(false); x.Dead.Add((MT, 547.6)); var r = x.Report(); check("p4 tank left alone with the stack in the south", r.Mistakes.Count == 3 && r.Mistakes.All(m => m.Kind == "p4-side") && r.Faults.Count == 3 && !r.Mistakes.Any(m => m.Who.Contains(MT)), r); }
+        { var x = new Try().Both(3, MT, M2); x.Stack[2][MT] = On(337.5); x.Dead.Add((MT, 547.6)); Only("tank dies soloing in the north", x, "p4-solo", Sureness.Likely, MT); }
+        {
+            // Healers south of the melees: maybe the healer fills there.
+            var x = new Try().Both(1, R1, H1, H1);
+            foreach (var s in x.Spread) (s[H1], s[M1], s[H2], s[M2]) = (s[M1], s[H1], s[M2], s[H2]);
+            Only("nobody filled, melee not southmost", x, "p4-swap", Sureness.Unsure, M2);
+        }
+        EveryPair(check);
         { var x = new Try(); x.Stack[0][H2] = On(180, 5); Only("in both stacks", x, "p4-both", Sureness.Likely, H2); }
 
         { var x = new Try(); x.Stack[1][M1] = x.Spread[1][M1]; var r = x.Report(); check("p4 stayed in the own line", r.Mistakes.Any(m => m.Kind == "p4-repeat" && m.Sure == Sureness.Sure && m.Who is [M1] && m.Text.Contains("their own")) && r.Mistakes.All(m => m.Who is [M1]), r); }
@@ -133,5 +144,55 @@ static class Phase4Tests
 
         { var x = new Try().Both(1, H1, M1, M2); x.Dead.AddRange([(H1, 527.2), (MT, 527.3), (R1, 527.3), (M1, 527.3), (M2, 527.3)]); var r = x.Report(); check("p4 wipe headline names the missed swap", r.Headline == "P4 CANNON 1/3 | probably: both stacks west, Sam had to go east" && r.Faults.Count == 1, r); }
         { var x = new Try().Both(3, OT, H2, M1); x.Dead.AddRange([(OT, 547.5), (H2, 547.5), (R2, 547.5)]); var r = x.Report(); check("p4 my own missed swap", r.Headline == "P4 CANNON 3/3 | probably: both stacks east, YOU had to go west" && r.Advice == "FIX: two stacks on your side and yours is southmost: go west", r); }
+    }
+
+    /// <summary>All 28 pairs of marked players in all three rounds: done right, and with each player alone on the wrong side or in the north.</summary>
+    private static void EveryPair(Action<string, bool, WipeReport> check)
+    {
+        uint[] order = [MT, R1, H1, M1, OT, R2, H2, M2]; // north to south, west and then east
+        WipeReport? wrong = null;
+        for (var round = 1; round <= 3; round++)
+            for (var i = 0; i < 8; i++)
+                for (var j = i + 1; j < 8; j++)
+                {
+                    var (a, b) = (order[i], order[j]);
+                    Try Right() => i / 4 != j / 4 ? new Try().Both(round, a, b) : new Try().Both(round, a, b, b, i < 4 ? M2 : M1);
+                    var clean = Right().Report();
+                    if (clean.Mistakes.Count > 0) wrong ??= clean;
+                    foreach (var p in order)
+                    {
+                        var x = Right();
+                        x.Stack[round - 1][p] = Try.South(x.Stack[round - 1][p].X > 100, round);
+                        var r = x.Report();
+                        if (r.Mistakes is not [{ Sure: Sureness.Likely } m] || m.Who is not [var who] || who != p) wrong ??= r;
+
+                        x = Right();
+                        x.Stack[round - 1][p] = On(p is MT or R1 or H1 or M1 ? 340 : 20);
+                        r = x.Report();
+                        var solo = p is MT or OT && (p == a || p == b);
+                        if (solo ? r.Mistakes.Count > 0 : r.Mistakes is not [var n] || n.Who is not [var lost] || lost != p) wrong ??= r;
+                    }
+                }
+        // Nobody stands on the exact spot: up to 1y off, half of that for the second stack further in.
+        var random = new Random(4);
+        for (var i = 0; i < 1000; i++)
+        {
+            var x = new Try();
+            for (var round = 1; round <= 3; round++)
+            {
+                var two = Enumerable.Range(0, 8).OrderBy(_ => random.Next()).Take(2).Order().ToArray();
+                if (two[0] / 4 == two[1] / 4) x.Both(round, order[two[0]], order[two[1]], order[two[1]], two[0] < 4 ? M2 : M1);
+                else x.Both(round, order[two[0]], order[two[1]]);
+                foreach (var p in order)
+                {
+                    Vector2 Near(Vector2 at, float far) => at + (On(random.Next(360), far * random.NextSingle()) - new Vector2(100, 100));
+                    x.Spread[round - 1][p] = Near(x.Spread[round - 1][p], 1);
+                    x.Stack[round - 1][p] = Near(x.Stack[round - 1][p], round == 2 ? 0.5f : 1);
+                }
+            }
+            var r = x.Report();
+            if (r.Mistakes.Count > 0) wrong ??= r;
+        }
+        check("p4 every pair of stacks: right is silent, a single slip is on that player", wrong == null, wrong ?? new Try().Report());
     }
 }

@@ -12,7 +12,7 @@ public sealed partial class PullAnalyzer
     internal static readonly Dictionary<string, string> Phase4Labels = new()
     {
         ["p4-spread"] = "P4 line spread, wrong spot", ["p4-spread-close"] = "P4 line spread, too close", ["p4-repeat"] = "P4 stood in a repeat line", ["p4-line-south"] = "P4 line through the stack spot",
-        ["p4-swap"] = "P4 stack swap missed", ["p4-side"] = "P4 stacked on the wrong side", ["p4-missing"] = "P4 missing from stack", ["p4-late"] = "P4 stack not brought south", ["p4-both"] = "P4 hit by both stacks",
+        ["p4-swap"] = "P4 stack swap missed", ["p4-side"] = "P4 stacked on the wrong side", ["p4-missing"] = "P4 missing from stack", ["p4-late"] = "P4 stack not brought to the group", ["p4-both"] = "P4 hit by both stacks",
         ["p4-solo"] = "P4 died soloing a stack", ["p4-ring"] = "P4 hit by a ring",
     };
 
@@ -173,10 +173,11 @@ public sealed partial class PullAnalyzer
             (of[stacks[0]], of[stacks[1]]) = straight ? (marked[0], marked[1]) : (marked[1], marked[0]);
         }
 
-        // A marked tank may take the stack alone in the north.
-        bool Solo(PullEffect e) => known && Role(of[e]) == 'T' && (P4Hit(e) is [var only] && only == of[e] || P4OffSouth(at[of[e]]) > 110);
+        // A marked tank may take the stack alone in the north. One who dies alone in the south was left there by the group.
+        bool Died(PullEffect e) => pull.Deaths.Any(d => d.Id == of[e] && Math.Abs(d.T - e.T) < 2 && ReferenceEquals(KillingHit(d), e));
+        bool Solo(PullEffect e) => known && Role(of[e]) == 'T' && (P4OffSouth(at[of[e]]) > 110 || P4Hit(e) is [var only] && only == of[e] && (P4OffSouth(at[of[e]]) > 40 || !Died(e)));
         foreach (var e in stacks.Where(Solo))
-            if (P4Hit(e).Length == 1 && pull.Deaths.Any(d => d.Id == of[e] && Math.Abs(d.T - e.T) < 2 && ReferenceEquals(KillingHit(d), e)))
+            if (P4Hit(e).Length == 1 && Died(e))
                 Add(e.T, Sureness.Likely, [of[e]], "p4-solo", $"{Who(of[e])} took a stack alone and died to it", $"{Nick(of[e])} died soloing a stack", "solo a stack only with invuln or big cooldowns, else go south");
         var few = stacks.Where(e => P4Hit(e).Length < 4 && !Solo(e)).ToList();
         var twice = P4Hit(stacks[0]).Intersect(P4Hit(stacks[1])).ToList();
@@ -229,16 +230,37 @@ public sealed partial class PullAnalyzer
                 if (now[fill[0]] != side && few.Any(e => now[of[e]] == side))
                 {
                     done.Add(fill[0]);
-                    Add(t, Sureness.Likely, [fill[0]], "p4-swap", $"both stacks were {here} and {Who(mover)} came {across}, so {Who(fill[0])} had to fill in {here}", $"{Nick(fill[0])} had to fill in {here} for {Nick(mover)}", $"a stack comes over to you: the melee goes {here}");
+                    // In groups with somebody else furthest south that one may be the filler, and with odd jobs the spot is only a guess.
+                    var clear = home.All(x => x.Value != over || P4OffSouth(from[x.Key]) > P4OffSouth(from[fill[0]]) - 8)
+                        && (!guessed.Contains(fill[0]) || players.Keys.Count(p => Role(p) == 'M') == 2);
+                    Add(t, clear ? Sureness.Likely : Sureness.Unsure, [fill[0]], "p4-swap", $"both stacks were {here} and {Who(mover)} came {across}, so {Who(fill[0])} had to fill in {here}", $"{Nick(fill[0])} had to fill in {here} for {Nick(mover)}", $"a stack comes over to you: the melee goes {here}");
                     if (few.All(e => P4Hit(e).Length == 3)) return;
                 }
             }
+        }
+
+        // Both stacks in one place, but they belong on two sides: that is on the marked player who left, not on everybody standing there.
+        var astray = marked.Where(p => south.Contains(p) && now[p] != belongs[p] && Math.Abs(at[p].X - Center.X) > 1.5f).ToArray();
+        if (astray.Length == 1 && marked.All(south.Contains) && now[marked[0]] == now[marked[1]])
+        {
+            var (went, right) = (P4Sides[now[astray[0]]], P4Sides[belongs[astray[0]]]);
+            Add(t, dead.Count > 0 ? Sureness.Unsure : Sureness.Likely, astray, "p4-side", $"{Who(astray[0])} had a stack and took it {went}, where the other one was, but belonged {right}", $"{Nick(astray[0])} took the stack {went}, belonged {right}", $"one stack on each side: nobody swaps, stay {right}");
+            return;
         }
 
         // A stack that was not brought south leaves everybody else without one.
         var late = few.Where(e => !south.Contains(of[e]) && alive.Count(p => p != of[e] && belongs[p] == belongs[of[e]] && south.Contains(p)) >= 2).Select(e => of[e]).ToList();
         foreach (var p in late)
             Add(t, Sureness.Likely, [p], "p4-late", $"{Who(p)} had a stack but {Was(p)} not in the south with it", $"{Nick(p)} did not bring the stack south in time", "with a stack, run south right after the lines");
+        // The same when it is in the south, but away from the spot where the group is waiting.
+        bool OnSpot(uint p) => now[p] == belongs[p] && Math.Abs(P4OffSouth(at[p]) - 22.5) < 10;
+        foreach (var e in few.Where(e => !late.Contains(of[e]) && !OnSpot(of[e])))
+        {
+            var (p, left) = (of[e], alive.Where(q => q != of[e] && belongs[q] == belongs[of[e]] && OnSpot(q) && !P4Hit(e).Contains(q)).ToList());
+            if (left.Count < 2) continue;
+            late.Add(p);
+            Add(t, Sureness.Likely, [p], "p4-late", $"{Who(p)} had a stack but {Was(p)} not with the group in the south-{P4Sides[belongs[p]]}, so it missed {Names(left)}", $"{Nick(p)} did not bring the stack to the group", $"take your stack south-{P4Sides[belongs[p]]}, right into your group");
+        }
         if (late.Count > 0) return;
 
         foreach (var p in alive.Where(p => south.Contains(p) && !done.Contains(p) && now[p] != belongs[p] && Math.Abs(at[p].X - Center.X) > 1.5f && few.Any(e => belongs[of[e]] == belongs[p])).ToList())
