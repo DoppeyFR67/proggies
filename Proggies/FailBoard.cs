@@ -9,14 +9,14 @@ public sealed class FailBoard
         ["tether-grabbed"] = "grabbed someone's tether", ["tether-missed"] = "didn't take tether", ["tether-side"] = "tether on wrong side", ["tether-close"] = "tethers too close",
         ["tether-short"] = "tether not far enough out", ["tether-near"] = "stood near a tether", ["flame"] = "Flame Thrower", ["puddle"] = "puddle", ["puddle-front"] = "puddle in front of group", ["invuln"] = "invuln timing", ["wall"] = "ran into the wall", ["line-missile"] = "missile in laser lane",
         ["missile-stood"] = "stood in a missile", ["missile-group"] = "missile into the group", ["line-missing"] = "missing from stack", ["line-side"] = "stacked with wrong group",
-        ["swap-missed"] = "didn't swap groups", ["cone"] = "tank cone", ["cone-bait"] = "pulled a tank cone", ["laser"] = "lasers too close",
-        ["glitch"] = "P2 symbol tether at the wrong distance", ["glitch-pair"] = "P2 symbol tether, both off", ["spread-close"] = "too close for a spread",
+        ["swap-missed"] = "didn't swap groups", ["cone"] = "tank cone", ["cone-bait"] = "pulled a tank cone", ["cone-tank"] = "tank too close for the cones", ["laser"] = "lasers too close", ["laser-spot"] = "off the laser spot",
     };
 
     public int Pulls { get; set; }
     public Dictionary<string, Dictionary<string, int>> Counts { get; set; } = [];
 
-    public static string Label(string kind) => Labels.GetValueOrDefault(kind, kind);
+    public static string Label(string kind) => new[] { Labels, PullAnalyzer.Phase2Labels, PullAnalyzer.Phase3Labels, PullAnalyzer.Phase4Labels, PullAnalyzer.Phase5Labels, PullAnalyzer.Phase6Labels }
+        .Select(l => l.GetValueOrDefault(kind)).FirstOrDefault(l => l != null) ?? kind;
 
     public void Add(IEnumerable<Fault> faults)
     {

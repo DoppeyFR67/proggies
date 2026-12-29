@@ -30,6 +30,8 @@ public sealed unsafe class ActorEffects : IDisposable
     /// <summary>What appeared or disappeared since the last look. Null when it disappeared.</summary>
     public List<(nint Effect, Living? Made)> Changes { get; } = [];
     public bool Works => create != null;
+    /// <summary>Markers over heads since the last time somebody took them out.</summary>
+    public ConcurrentQueue<(DateTime At, uint Target, string Path)> Marks { get; } = new();
 
     public ActorEffects()
     {
@@ -54,6 +56,11 @@ public sealed unsafe class ActorEffects : IDisposable
         var made = create!.Original(path, caster, target, size, a, b, c);
         try
         {
+            if (made != 0 && target != null && path != null && new ReadOnlySpan<byte>(path, 10).SequenceEqual("vfx/lockon"u8))
+            {
+                Marks.Enqueue((DateTime.UtcNow, target->EntityId, Marshal.PtrToStringUTF8((nint)path) ?? ""));
+                while (Marks.Count > 200) Marks.TryDequeue(out _);
+            }
             if (made != 0 && caster != null && target != null && Plugin.Config.FullReplay)
             {
                 if (deleter == 0) deleter = **(nint**)made; // every effect of this kind has the same one

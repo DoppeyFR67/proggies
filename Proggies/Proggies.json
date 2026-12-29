@@ -2,7 +2,7 @@
   "Author": "Doppey",
   "Name": "Proggies",
   "Punchline": "Tells you after a wipe who messed up what, and how often.",
-  "Description": "Records pulls and explains wipes in two short lines only you can see, with a scoreboard of repeated mistakes. Mechanic checks: The Omega Protocol phase 1 and the symbol tethers of phase 2, LPDU strats. Open it with /proggies.",
+  "Description": "Records pulls and explains wipes in two short lines only you can see, with a scoreboard of repeated mistakes. Mechanic checks: all six phases of The Omega Protocol, LPDU strats. Open it with /proggies.",
   "ApplicableVersion": "any",
   "Tags": [ "raiding", "ultimate", "progression" ]
 }
