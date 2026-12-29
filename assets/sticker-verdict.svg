@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 260" role="img" aria-label="WHO DID IT sticker">
+<style>.s{animation:s 3.6s ease-in-out 0.0s infinite;transform-origin:120px 130px}@keyframes s{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(2.5deg)}}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>
+<g class="s">
+<g fill="#0b1030" opacity=".22" transform="translate(4 7)"><circle cx="120" cy="120" r="99"/><rect x="24" y="180" width="192" height="58" rx="29"/></g>
+<g fill="#fff"><circle cx="120" cy="120" r="99"/><rect x="24" y="180" width="192" height="58" rx="29"/></g>
+<circle cx="120" cy="120" r="88" fill="#ff6fa8"/>
+<path d="M62 64h116a14 14 0 0 1 14 14v56a14 14 0 0 1-14 14h-60l-28 26v-26H62a14 14 0 0 1-14-14V78a14 14 0 0 1 14-14z" fill="#f4f6ff" stroke="#0b1030" stroke-width="7" stroke-linejoin="round"/><path d="M68 90h72" stroke="#ff6b6b" stroke-width="11" stroke-linecap="round"/><path d="M68 116h104" stroke="#ffd166" stroke-width="11" stroke-linecap="round"/>
+<rect x="34" y="190" width="172" height="38" rx="19" fill="#0b1030"/>
+<text x="120" y="216" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="21" font-weight="800" letter-spacing="1.5" fill="#fff">WHO DID IT</text>
+</g>
+</svg>

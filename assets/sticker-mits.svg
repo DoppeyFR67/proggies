@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 260" role="img" aria-label="MITS LEFT sticker">
+<style>.s{animation:s 3.6s ease-in-out -2.4s infinite;transform-origin:120px 130px}@keyframes s{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(2.0deg)}}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>
+<g class="s">
+<g fill="#0b1030" opacity=".22" transform="translate(4 7)"><circle cx="120" cy="120" r="99"/><rect x="24" y="180" width="192" height="58" rx="29"/></g>
+<g fill="#fff"><circle cx="120" cy="120" r="99"/><rect x="24" y="180" width="192" height="58" rx="29"/></g>
+<circle cx="120" cy="120" r="88" fill="#7db7ff"/>
+<path d="M120 52l54 18v40c0 34-26 56-54 70c-28-14-54-36-54-70V70z" fill="#f4f6ff" stroke="#0b1030" stroke-width="7" stroke-linejoin="round"/><path d="M120 66v98c-22-13-41-31-41-56V79z" fill="#7db7ff" opacity=".55"/><path d="M98 112l16 17l30-34" fill="none" stroke="#2aa86b" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="34" y="190" width="172" height="38" rx="19" fill="#0b1030"/>
+<text x="120" y="216" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="21" font-weight="800" letter-spacing="1.5" fill="#fff">MITS LEFT</text>
+</g>
+</svg>

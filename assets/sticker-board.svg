@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 260" role="img" aria-label="3X TONIGHT sticker">
+<style>.s{animation:s 3.6s ease-in-out -1.2s infinite;transform-origin:120px 130px}@keyframes s{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(1.5deg)}}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>
+<g class="s">
+<g fill="#0b1030" opacity=".22" transform="translate(4 7)"><circle cx="120" cy="120" r="99"/><rect x="24" y="180" width="192" height="58" rx="29"/></g>
+<g fill="#fff"><circle cx="120" cy="120" r="99"/><rect x="24" y="180" width="192" height="58" rx="29"/></g>
+<circle cx="120" cy="120" r="88" fill="#ffd166"/>
+<rect x="56" y="118" width="38" height="52" rx="6" fill="#7db7ff" stroke="#0b1030" stroke-width="7"/><rect x="101" y="76" width="38" height="94" rx="6" fill="#ff6fa8" stroke="#0b1030" stroke-width="7"/><rect x="146" y="136" width="38" height="34" rx="6" fill="#64f4e4" stroke="#0b1030" stroke-width="7"/><path d="M106 62l6-16l8 10l8-10l6 16z" fill="#f4f6ff" stroke="#0b1030" stroke-width="5" stroke-linejoin="round"/>
+<rect x="34" y="190" width="172" height="38" rx="19" fill="#0b1030"/>
+<text x="120" y="216" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="21" font-weight="800" letter-spacing="1.5" fill="#fff">3X TONIGHT</text>
+</g>
+</svg>

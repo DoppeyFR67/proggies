@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>1.1.0.0</Version>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <PathMap>$(MSBuildProjectDirectory)=/proggies</PathMap>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="shapes.json" LogicalName="shapes.json" />
+    <None Include="../LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../THIRD-PARTY.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

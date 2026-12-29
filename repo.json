@@ -1,0 +1,31 @@
+[
+  {
+    "Author": "Doppey",
+    "Name": "Proggies",
+    "InternalName": "Proggies",
+    "AssemblyVersion": "1.1.0.0",
+    "Description": "Records pulls and explains wipes in two short lines only you can see, with a scoreboard of repeated mistakes. Mechanic checks: The Omega Protocol phase 1 and the symbol tethers of phase 2, LPDU strats. Open it with /proggies.",
+    "ApplicableVersion": "any",
+    "Tags": [
+      "raiding",
+      "ultimate",
+      "progression"
+    ],
+    "DalamudApiLevel": 15,
+    "LoadRequiredState": 0,
+    "LoadSync": false,
+    "CanUnloadAsync": false,
+    "LoadPriority": 0,
+    "Punchline": "Tells you after a wipe who messed up what, and how often.",
+    "AcceptsFeedback": true,
+    "RepoUrl": "https://github.com/DoppeyFR67/proggies",
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadCount": 0,
+    "LastUpdate": 1798562738,
+    "DownloadLinkInstall": "https://github.com/DoppeyFR67/proggies/releases/download/v1.1.0.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/DoppeyFR67/proggies/releases/download/v1.1.0.0/latest.zip",
+    "DownloadLinkTesting": "https://github.com/DoppeyFR67/proggies/releases/download/v1.1.0.0/latest.zip",
+    "Changelog": "P2 symbol tethers are explained. Works in the Simulant LPDU simulator."
+  }
+]
