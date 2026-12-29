@@ -51,7 +51,7 @@
 > 🔴 **LOOP 4/4 | Max didn't take YOUR tether (3x tonight)**<br>
 > 🟢 **Not on you**
 
-## 🎯 What it can check
+## 🔍 What it can check
 
 | The Omega Protocol, LPDU strats | What it looks for |
 |---|---|
@@ -90,13 +90,13 @@ That's it. Go wipe. 💀 New versions show up in `/xlplugins`.
 > [!WARNING]
 > Third-party tools are against the FFXIV terms of service. Use it at your own risk, and don't use it to be mean to people in chat.
 
-## 🤖 Practicing alone?
+## 🎯 Practicing alone?
 
 It also watches [**Simulant LPDU**](https://github.com/DoppeyFR67/simulant-lpdu), the TOP simulator with bots. There it speaks up as soon as a try ends with a mistake, even if nobody died. Tries in the sim don't count for the scoreboard.
 
-## 🧑‍💻 For AI agents
+## 🤖 For AI agents
 
-You are setting this up for your user, on their PC. Steps marked 🧑 happen inside the game, so tell them what to click and wait.
+You are setting this up for your user, on their PC. Steps marked **(user)** happen inside the game, so tell them what to click and wait.
 
 **Rules**
 
@@ -106,10 +106,10 @@ You are setting this up for your user, on their PC. Steps marked 🧑 happen ins
 
 **Steps**
 
-1. They need the game started through XIVLauncher with Dalamud on. 🧑 `/xlplugins` opening a window proves it.
-2. 🧑 They follow steps 1 to 4 of [Get it running](#-get-it-running). Give them the repository link as one line to copy.
-3. 🧑 Check: `/proggies` opens a window with the tabs **Fails**, **Spots**, **Pulls** and **Settings**.
-4. If they use Simulant LPDU, bring it to version 0.6.2.2 or newer. Its own chat messages explain the P2 tethers from there on.
+1. **(user)** Start the game through XIVLauncher with Dalamud on. If `/xlplugins` opens a window, it works.
+2. **(user)** Follow steps 1 to 4 of [Get it running](#-get-it-running). Give them the repository link as one line to copy.
+3. **(user)** Check that `/proggies` opens a window with the tabs **Fails**, **Spots**, **Pulls** and **Settings**.
+4. If they use Simulant LPDU, update it to the latest version, so the bots follow LPDU in every phase.
 
 **If something is off**
 
