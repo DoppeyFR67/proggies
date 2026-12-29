@@ -155,14 +155,15 @@ public sealed unsafe class PullRecorder : IDisposable
         numbered = [.. withNumber.Keys];
     }
 
-    /// <summary>Everything an enemy put on somebody. What players put on each other is left out, there would be hundreds.</summary>
+    /// <summary>All debuffs, and everything else an enemy put on somebody. Buffs players give each other are left out, there would be hundreds.</summary>
     private void NoteDebuffs(List<IPlayerCharacter> party)
     {
         var now = new Dictionary<(uint, uint), (float Left, int Stacks)>();
         foreach (var p in party)
             foreach (var s in p.StatusList)
             {
-                if (s.StatusId == 0 || party.Any(x => x.EntityId == s.SourceId)) continue;
+                // A debuff somebody passed on, like the rots of Hello World, can carry that player as its source.
+                if (s.StatusId == 0 || party.Any(x => x.EntityId == s.SourceId) && s.GameData.ValueNullable?.StatusCategory != 2) continue;
                 var key = (p.EntityId, (uint)s.StatusId);
                 now[key] = (s.RemainingTime, s.Param);
                 if (debuffs.TryGetValue(key, out var before) && before.Stacks == s.Param && s.RemainingTime <= before.Left + 1) continue;
