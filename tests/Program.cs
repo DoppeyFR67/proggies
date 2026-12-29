@@ -400,6 +400,7 @@ foreach (var (name, others, hit, want) in new[] { ("alone", false, false, "Nia r
     r = Symbols(false, true, new(94, 86), new(111.5f, 86), false); Check("in the sim a mistake counts without a death", r.MyFault && r.Headline.StartsWith("P2 SYMBOLS | YOUR tether"), r);
     r = Symbols(false, true, new(88.5f, 86), new(111.5f, 86), false); Check("in the sim a clean try stays quiet", r.Cause == null && r.Headline == "Nobody died", r);
 }
+foreach (var phase in new Action<Action<string, bool, WipeReport>>[] { Phase1Tests.Run, Phase2Tests.Run, Phase3Tests.Run, Phase4Tests.Run, Phase5Tests.Run, Phase6Tests.Run }) phase(Check);
 Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");
 return failed;
 

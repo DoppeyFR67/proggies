@@ -20,6 +20,10 @@ public sealed record PullCast(double T, uint Who, uint Action, float Length, uin
 /// <summary>How somebody looked. Players have a body, gear and weapons; enemies are found by their base and name.</summary>
 public sealed record PullLook(uint Id, string Name, byte Job, byte[]? Body, ulong[]? Gear, ulong[]? Weapons, ushort Glasses, bool HatHidden, bool Visor, uint Base, uint NameId, float Radius = 0, uint Model = 0, double T = 0);
 public sealed record PullTether(uint From, uint To, ushort Id = 0);
+/// <summary>A debuff, or any other status that came from an enemy. Written when it appears, is refreshed or changes its stacks, and once more when it is gone.</summary>
+public sealed record PullStatus(double T, uint Who, uint Id, float Seconds, int Stacks = 0, bool Gone = false);
+/// <summary>A marker over somebody's head, by the path of its effect: vfx/lockon/eff/....</summary>
+public sealed record PullMark(double T, uint Who, string Path);
 public sealed record PullNumbers(double T, Dictionary<uint, int> Of);
 public sealed record PullDeath(double T, uint Id);
 public sealed record PullRaise(double T, uint Id);
@@ -35,6 +39,8 @@ public sealed class Pull
     public List<PullNumbers> Numbers { get; init; } = [];
     public List<PullDeath> Deaths { get; init; } = [];
     public List<PullRaise> Raises { get; init; } = [];
+    public List<PullStatus> Statuses { get; init; } = [];
+    public List<PullMark> Marks { get; init; } = [];
     public List<PullTrack> Track { get; init; } = [];
     public List<PullUse> Uses { get; init; } = [];
     public int Level { get; init; } = 100;
@@ -62,7 +68,7 @@ public sealed record Fault(string Name, string Kind);
 public sealed record WipeReport(string FirstDeath, Mistake? Cause, List<Mistake> Mistakes, List<string> Mine, List<string> Deaths, string? MyJob, string Headline, string Advice, bool MyFault, List<Fault> Faults, List<MitReport> Mits, double At);
 
 /// <summary>Works out what went wrong in a pull. Knows nothing about the running game. Strat: LPDU, Omega Protocol phase 1 and the symbol tethers of phase 2.</summary>
-public sealed class PullAnalyzer
+public sealed partial class PullAnalyzer
 {
     public const uint OmegaProtocol = 1122;
     public static readonly string[] Spots = ["M1", "M2", "MT", "OT", "R1", "R2", "H1", "H2"];
@@ -72,8 +78,6 @@ public sealed class PullAnalyzer
     private static readonly HashSet<uint> Blaster = [31495, 31496, 31497, 31498, 31641, 32373, 32374];
     private static readonly HashSet<uint> FlameThrower = [31501, 32368];
     private const uint Puddle = 31500, Missile = 31502, LineStack = 31503, TankCone = 31504, SpreadLaser = 31505;
-    private const uint SynergyCast = 31550, Flames = 31535, Spotlight = 31536, EyeLaser = 31521, OmegaMBase = 15713;
-    private const ushort SymbolTether = 222;
     private static readonly int[] TetherNumber = [3, 4, 1, 2]; // who holds the tethers while number 1, 2, 3, 4 soak
     private static readonly Vector2 Center = new(100, 100);
 
@@ -87,7 +91,10 @@ public sealed class PullAnalyzer
     private readonly string[][] groups; // north and south in Pantokrator; the first in this order swaps
     private readonly List<double> loopRounds = [];
     private double pantoFrom = double.MaxValue, pantoStart = double.MaxValue;
-    private double synergyFrom = double.MaxValue;
+    /// <summary>Filled by the phases: what a time is called in the verdict, which mistakes explain a deadly attack, and kinds that name everybody involved instead of the one at fault.</summary>
+    private readonly List<(double From, double To, string Name)> stages = [];
+    private readonly Dictionary<uint, string[]> explains = [];
+    private readonly HashSet<string> nobodysFault = ["tether-close", "laser"];
     private string? myJob;
 
     private PullAnalyzer(Pull pull, string mySpot, IReadOnlyDictionary<string, string> named, string priority, string pantoPriority)
@@ -130,7 +137,11 @@ public sealed class PullAnalyzer
             if (panto != null) pantoFrom = panto.T;
             if (loop != null) ProgramLoop(loop.Of, loop.T, pantoFrom);
             if (panto != null) Pantokrator(panto.Of, panto.T);
-            Synergy();
+            Phase2();
+            Phase3();
+            Phase4();
+            Phase5();
+            Phase6();
             Walls();
         }
         var sorted = mistakes.OrderBy(m => m.T).ToList(); // stable, unlike List.Sort
@@ -153,7 +164,7 @@ public sealed class PullAnalyzer
             : mine == cause ? $"FIX: {mine.Tip}"
             : $"{(mine.Sure == Sureness.Unsure ? "MAYBE YOU TOO" : "YOU TOO")}: {mine.Brief}. FIX: {mine.Tip}";
         var faults = new List<(double T, uint Who, string Kind)>();
-        foreach (var m in sorted.Where(m => m.Sure != Sureness.Unsure && m.Kind is not ("tether-close" or "laser" or "glitch-pair" or "spread-close") && ( // those two name both players, not the one at fault
+        foreach (var m in sorted.Where(m => m.Sure != Sureness.Unsure && !nobodysFault.Contains(m.Kind) && (
             first == null || m.T <= at + 0.8)).OrderBy(m => m == cause ? 0 : 1))
             foreach (var who in m.Who)
                 if (!faults.Any(f => f.Who == who && Math.Abs(f.T - m.T) < 1)) faults.Add((m.T, who, m.Kind)); // one slip can break two rules at once
@@ -196,7 +207,7 @@ public sealed class PullAnalyzer
                 _ when TowerSoak.Contains(hit.Action) || hit.Action == TowerMissed => new[] { "tower" },
                 _ when Blaster.Contains(hit.Action) => ["tether"],
                 _ when FlameThrower.Contains(hit.Action) => ["flame", "puddle-front"],
-                Puddle => ["puddle"], Missile => ["missile"], LineStack => ["swap", "line", "puddle-front"], TankCone => ["cone", "invuln"], SpreadLaser => ["laser"], Flames => ["glitch", "spread"], Spotlight => ["glitch"], _ => [],
+                Puddle => ["puddle"], Missile => ["missile"], LineStack => ["swap", "line", "puddle-front"], TankCone => ["cone", "invuln"], SpreadLaser => ["laser"], _ => explains.GetValueOrDefault(hit.Action, []),
             };
             var fits = sorted.Where(m => Math.Abs(m.T - hit.T) <= 0.8).OrderBy(m => kinds.Any(k => m.Kind.StartsWith(k)) ? 0 : 1).ThenBy(m => m.Sure).FirstOrDefault();
             if (fits != null) return fits;
@@ -224,7 +235,7 @@ public sealed class PullAnalyzer
     /// <summary>Which part of the fight a time belongs to; plain time outside the known mechanics.</summary>
     private string Stage(double t)
     {
-        if (t >= synergyFrom && t < synergyFrom + 36) return "P2 SYMBOLS";
+        if (stages.LastOrDefault(s => t >= s.From && t < s.To) is { Name: not null } stage) return stage.Name;
         if (t >= pantoFrom)
         {
             var step = pantoStart == double.MaxValue || t <= pantoStart + 0.5 ? 1 : (int)Math.Ceiling((t - pantoStart - 0.5) / 6) + 1;
@@ -232,84 +243,6 @@ public sealed class PullAnalyzer
         }
         var round = loopRounds.FindIndex(r => t <= r + 1.5);
         return loopRounds.Count == 0 ? $"WIPE {Clock(t)}" : $"LOOP {(round < 0 ? loopRounds.Count : round + 1)}/4";
-    }
-
-    /// <summary>
-    /// Party Synergy ties everybody to the player with the same symbol. Mid wants 20 to 26 yalms between the two, far more than 35.
-    /// It counts twice: when the fire spread lands and when the stacks land. A pair at the wrong distance takes about ten times the damage.
-    /// </summary>
-    private void Synergy()
-    {
-        if (pull.Casts.Where(c => c.Action == SynergyCast).Select(c => (double?)c.T).Min() is { } cast) synergyFrom = cast;
-        var fires = pull.Effects.Where(e => e.Action == Flames).OrderBy(e => e.T).ToList();
-        if (fires.Count == 0) return;
-        var pairs = SymbolPairs(fires[0].T);
-        if (pairs.Count == 0) return;
-        synergyFrom = Math.Min(synergyFrom, fires[0].T - 20);
-        var apart = pairs.Where(p => fires[0].Positions.ContainsKey(p.A) && fires[0].Positions.ContainsKey(p.B)).Select(p => Vector2.Distance(fires[0].Positions[p.A], fires[0].Positions[p.B])).Order().ToList();
-        var far = pull.FarGlitch ?? (apart.Count > 0 && apart[apart.Count / 2] > 31);
-        SymbolTethers(fires, pairs, far, false);
-        foreach (var e in fires.Where(e => e.Hits.Length > 1))
-            Add(e.T, Sureness.Likely, [.. e.Hits.Select(h => h.Id)], "spread-close", $"{Names(e.Hits.Select(h => h.Id))} stood too close together for the fire spread", $"{Nicks(e.Hits.Select(h => h.Id))} too close for the fire spread", "keep 7y to everybody, one row per symbol");
-        var stacks = pull.Effects.Where(e => e.Action == Spotlight && e.T > fires[0].T && e.T < fires[0].T + 16).OrderBy(e => e.T).ToList();
-        if (stacks.Count > 0) SymbolTethers(stacks, pairs, far, true);
-    }
-
-    private List<(uint A, uint B)> SymbolPairs(double at)
-    {
-        var track = pull.Track.LastOrDefault(t => t.T <= at + 0.3 && t.T > at - 2 && t.Tethers?.Any(x => x.Id == SymbolTether) == true);
-        return track?.Tethers!.Where(x => x.Id == SymbolTether && players.ContainsKey(x.From) && players.ContainsKey(x.To))
-            .Select(x => (Math.Min(x.From, x.To), Math.Max(x.From, x.To))).Distinct().ToList() ?? [];
-    }
-
-    private void SymbolTethers(List<PullEffect> hits, List<(uint A, uint B)> pairs, bool far, bool stack)
-    {
-        const float min = 20, max = 26, farMin = 35;
-        var (t, at) = (hits[0].T, hits[0].Positions);
-        var when = stack ? "stacks" : "fire spread";
-        // Spots of the strat, as distance from the middle; for mid at the spread from the line between the middle and the eye.
-        var goal = far ? 18.5f : stack ? 16.5f : 11.5f;
-        var eye = pull.Casts.Where(c => c.Action == EyeLaser && c.At != null && Math.Abs(c.T - t) < 5).Select(c => c.At).FirstOrDefault()
-            ?? pull.Effects.Where(e => e.Action == EyeLaser && Math.Abs(e.T - t) < 5).Select(e => (Vector2?)e.Source).FirstOrDefault();
-        foreach (var (a, b) in pairs)
-        {
-            if (!Alive(a, t) || !Alive(b, t) || !at.TryGetValue(a, out var pa) || !at.TryGetValue(b, out var pb)) continue;
-            var distance = Vector2.Distance(pa, pb);
-            var off = far ? farMin - distance : distance < min ? min - distance : distance - max;
-            var burned = hits.SelectMany(e => e.Hits).Any(h => (h.Id == a || h.Id == b) && h.Damage > 150_000);
-            // Right on the edge the damage decides, because the place was read a moment after the hit.
-            if (off <= (burned ? -0.5f : 0)) continue;
-            var sure = burned || off > 1.5f ? Sureness.Sure : Sureness.Unsure;
-            var needs = far ? "more than 35y" : "20 to 26y";
-            var verdict = $"{(distance < 10 ? $"{distance:0.0}" : $"{distance:0}")}y apart at the {when}, {(far ? "far" : "mid")} needs {needs}";
-            uint[] both = [a, b];
-            void Both(string tip) => Add(t, sure, both, "glitch-pair", $"{Names(both)} were {verdict}: {tip}", $"{Nicks(both)} {distance:0}y apart, needs {needs}", tip);
-
-            Func<Vector2, float> reach = p => Vector2.Distance(p, Center);
-            if (stack)
-            {
-                if (distance < 10) { Both("you two stood in the same stack, one of you had to swap"); continue; }
-            }
-            else if (!far && eye is { } e)
-            {
-                var ahead = Vector2.Normalize(e - Center);
-                var right = new Vector2(-ahead.Y, ahead.X);
-                float Side(Vector2 p) => Vector2.Dot(p - Center, right);
-                if (Side(pa) * Side(pb) > 0 && Math.Min(Math.Abs(Side(pa)), Math.Abs(Side(pb))) > 3) { Both("you two were on the same side of the eye line, one of you had to swap"); continue; }
-                if (Math.Abs(Vector2.Dot(pa - pb, ahead)) > 5) { Both("stand level with each other, one row per symbol seen from the eye"); continue; }
-                reach = p => Math.Abs(Side(p));
-            }
-
-            // Too close: whoever is further in than their spot. Too far: whoever is further out.
-            var close = far || distance < min;
-            var wrong = both.Select(id => (Id: id, By: close ? goal - reach(at[id]) : reach(at[id]) - goal)).Where(x => x.By > 1.5f).OrderByDescending(x => x.By).ToList();
-            if (wrong.Count == 2 && wrong[0].By - wrong[1].By > 3) wrong.RemoveAt(1);
-            if (wrong.Count == 0) { Both(stack && !far ? "the two stacks have to be a quarter turn apart" : "stand right across from each other"); continue; }
-            var from = !stack && !far ? eye == null ? "the middle" : "the line between middle and eye" : "the middle";
-            foreach (var (id, by) in wrong)
-                Add(t, sure, [id], "glitch", $"{Who(id)} {Was(id)} {reach(at[id]):0}y from {from} and should have been about {goal:0}y, so the tether with {Who(id == a ? b : a)} was {verdict}",
-                    $"{Own(id)} tether with {Nick(id == a ? b : a)} was {distance:0}y, needs {needs}", $"stand {by:0}y further {(close ? "out from" : "in towards")} {from}");
-        }
     }
 
     private void ProgramLoop(Dictionary<uint, int> number, double from, double to)

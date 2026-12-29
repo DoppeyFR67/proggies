@@ -32,6 +32,7 @@ public sealed unsafe class PullRecorder : IDisposable
     private readonly Dictionary<uint, bool> alive = [];
     private readonly Dictionary<uint, (uint Action, double Since)> casting = [];
     private HashSet<uint> numbered = [];
+    private Dictionary<(uint Who, uint Id), (float Left, int Stacks)> debuffs = [];
     private Pull? pull;
     private SceneRecorder? scene;
     private DateTime lastPoll, lastActive;
@@ -121,6 +122,7 @@ public sealed unsafe class PullRecorder : IDisposable
                 scene = new(pull.Scene);
             }
             numbered = [];
+            debuffs = [];
         }
         else if (!active) { Finish(); return; }
 
@@ -141,6 +143,9 @@ public sealed unsafe class PullRecorder : IDisposable
                 if (s.StatusId is MidGlitch or FarGlitch) pull.FarGlitch = s.StatusId == FarGlitch;
             }
         }
+        NoteDebuffs(party);
+        while (Plugin.Effects.Marks.TryDequeue(out var mark))
+            if (mark.At > pull.Start.ToUniversalTime() && pull.Marks.Count < MaxActs && party.Any(p => p.EntityId == mark.Target)) pull.Marks.Add(new((mark.At - pull.Start.ToUniversalTime()).TotalSeconds, mark.Target, mark.Path));
         var fresh = withNumber.Where(x => !numbered.Contains(x.Key)).ToList();
         if (fresh.Count > 0)
         {
@@ -148,6 +153,24 @@ public sealed unsafe class PullRecorder : IDisposable
             foreach (var (id, n) in fresh) pull.Numbers[^1].Of[id] = n;
         }
         numbered = [.. withNumber.Keys];
+    }
+
+    /// <summary>Everything an enemy put on somebody. What players put on each other is left out, there would be hundreds.</summary>
+    private void NoteDebuffs(List<IPlayerCharacter> party)
+    {
+        var now = new Dictionary<(uint, uint), (float Left, int Stacks)>();
+        foreach (var p in party)
+            foreach (var s in p.StatusList)
+            {
+                if (s.StatusId == 0 || party.Any(x => x.EntityId == s.SourceId)) continue;
+                var key = (p.EntityId, (uint)s.StatusId);
+                now[key] = (s.RemainingTime, s.Param);
+                if (debuffs.TryGetValue(key, out var before) && before.Stacks == s.Param && s.RemainingTime <= before.Left + 1) continue;
+                if (pull!.Statuses.Count < MaxActs) pull.Statuses.Add(new(Now, p.EntityId, s.StatusId, MathF.Round(s.RemainingTime, 1), s.Param));
+            }
+        foreach (var gone in debuffs.Keys.Where(k => !now.ContainsKey(k)))
+            if (pull!.Statuses.Count < MaxActs) pull.Statuses.Add(new(Now, gone.Who, gone.Id, 0, 0, true));
+        debuffs = now;
     }
 
     private PullTrack Snapshot(List<IPlayerCharacter> party)
