@@ -105,6 +105,10 @@ static class Phase5Tests
             foreach (var target in new uint[] { 5, 7, 6, 8 })
                 Fx(pull, s + 38.5, 31597, target, Monitors[target], [.. Monitors.Where(m => Vector2.Distance(m.Value, Monitors[target]) < 7).Select(m => m.Key)], Monitors);
             foreach (var target in new uint[] { 5, 6, 7, 8 }) pull.Statuses.Add(new(s + 38.6, target, 2941, 7));
+            // attacks that phase 2 has too
+            pull.Casts.Add(new(s + 26.9, 92, 31521, 1, 0, P(0, -45), 0));
+            Fx(pull, s + 27.9, 31521, 0, P(0, -45), [], Fists, 0, 92);
+            Fx(pull, s + 38.7, 31529, 4, P(0, 0), [1, 2, 4], Monitors);
             Fx(pull, s + 51.5, 31636, 0, P(-20, 0), [], World);
             Worlds(pull, s + 52.15, 3, 1, World);
             return pull;
@@ -121,7 +125,7 @@ static class Phase5Tests
         public bool Far;
         public double North = 0;
         public Dictionary<uint, Vector2> Spread = [], Towers = [], World = [];
-        public uint LeftArm = 1, RightArm = 3;
+        public uint LeftArm = 1, RightArm = 3, NorthWestArm = 3;
 
         public SigmaPull(bool far = false, double north = 0)
         {
@@ -132,8 +136,8 @@ static class Phase5Tests
                 var tower = (far ? FarTower : MidTower)[i - 1] + north;
                 Towers[i] = Turned(tower, far ? 19.2 : 17);
             }
-            if (far) // two in one tower lean away from their partners
-                foreach (var (who, by) in new (uint, double)[] { (2, 3), (3, -3), (1, -3), (8, 3), (4, 3), (6, -3), (5, -3), (7, 3) }) Towers[who] = Turned(FarTower[who - 1] + north + by, 19.2);
+            if (far) // everybody leans away from their partner
+                foreach (var (who, by) in new (uint, double)[] { (2, 3), (3, -3), (1, -3), (8, 3), (4, 3), (6, -3), (5, 3), (7, -3) }) Towers[who] = Turned(FarTower[who - 1] + north + by, 19.2);
             // Omega-F north, the laser turns counterclockwise. 1 distant, 2 near, 3 + 4 arms, 5 north, 6 + 7 near jumps, 8 south.
             World = new() { [1] = P(0, 9.7), [2] = P(10.2, 0), [3] = P(-13.4, -13.4), [4] = P(13.4, -13.4), [5] = P(0, -19.4), [6] = P(19.4, 0), [7] = P(18.2, 6.8), [8] = P(0, 19.4) };
         }
@@ -155,18 +159,22 @@ static class Phase5Tests
                 if (inside.Length < tower.Count()) Fx(pull, s + 39.85, 31494, 0, place, [1, 2, 3, 4, 5, 6, 7, 8], Towers, damage: 200000);
                 else Fx(pull, s + 39.85, tower.Count() == 2 ? 31493u : 31492u, 0, place, inside, Towers);
             }
+            Fx(pull, s + 35.9, 31534, 0, P(0, 0), [1, 2, 3, 4, 5, 6, 7, 8], Towers, damage: 0);
+            Fx(pull, s + 57.5, 31533, 0, P(0, -10), [], World);
             Worlds(pull, s + 64.15, 2, 1, World);
-            foreach (var target in new uint[] { 3, 4 }) Fx(pull, s + 64.3, 31602, target, P(0, 20), [target], World);
+            Fx(pull, s + 64.3, 31602, NorthWestArm, P(14.1, 14.1), [NorthWestArm], World);
+            Fx(pull, s + 64.3, 31602, 4, P(-14.1, 14.1), [4], World);
             return pull;
         }
     }
 
-    // Omega. First set: the screen hits east. 1 distant, 2 near, 3 + 4 screens, 5 to 8 are attack 1 to 4. Second set: the beetle is north, 5 distant, 6 near, 1 + 3 tethers.
+    // Omega. First set: the screen hits east. 1 distant, 2 near, 3 + 4 screens, 5 to 8 are attack 1 to 4. Second set: the beetle is north, 5 distant, 6 near, 1 + 8 tethers.
     sealed class OmegaPull
     {
         public Dictionary<uint, Vector2> First = new() { [1] = P(-1, 9.6), [2] = P(-10.3, -0.9), [3] = P(10.3, -10.3), [4] = P(10.3, 10.3), [5] = P(-1.5, -19.2), [6] = P(-18.9, -3.4), [7] = P(-18.8, 3.9), [8] = P(-1.5, 19.2) };
-        public Dictionary<uint, Vector2> Second = new() { [5] = P(10.2, 0), [6] = P(0, 9.9), [1] = P(-9.4, -16.6), [3] = P(9.4, -16.6), [2] = P(19.4, 0), [4] = P(4, 18.9), [7] = P(-4, 18.9), [8] = P(-19.4, 0) };
-        public uint[] Screens = [3, 4];
+        public Dictionary<uint, Vector2> Second = new() { [5] = P(10.2, 0), [6] = P(0, 9.9), [1] = P(-9.4, -16.6), [8] = P(9.4, -16.6), [2] = P(19.4, 0), [4] = P(4, 18.9), [7] = P(-4, 18.9), [3] = P(-19.4, 0) };
+        public uint[] Screens = [3, 4], Tethers = [1, 8];
+        public int[] Stacks = [2, 1, 2, 2, 1, 1, 1, 2];
         public (uint Action, uint[] Who)? Clone;
 
         public Pull Build()
@@ -174,12 +182,87 @@ static class Phase5Tests
             const double s = 600;
             var pull = Empty();
             pull.Casts.Add(new(s, 90, 32789, 5, 0));
+            pull.Casts.Add(new(s + 30.55, 91, 31638, 10, 0, P(0, 0), MathF.PI)); // looks north, the right screen covers east
+            for (uint i = 1; i <= 8; i++)
+            {
+                pull.Statuses.Add(new(s - 30, i, 3444, 0, Stacks[i - 1]));
+                pull.Statuses.Add(new(s + 43, i, 3444, 0, Stacks[i - 1] + (i is 3 or 4 ? 0 : 1)));
+            }
+            foreach (var t in new[] { 22.0, 27.4 })
+                foreach (var a in new uint[] { 31526, 31533, 31609 }) Fx(pull, s + t, a, 0, P(-7, -7), [], First, 0, 95 + a);
             if (Clone is { } c) Fx(pull, s + 27.3, c.Action, 0, P(7, 7), c.Who, First);
             Worlds(pull, s + 40.1, 2, 1, First);
-            foreach (var target in Screens) Fx(pull, s + 40.55, 31597, target, First[target], [target], First);
-            foreach (var target in new uint[] { 1, 3 }) Fx(pull, s + 56.4, 32373, target, P(0, -20), [.. Second.Where(x => Vector2.Distance(x.Value, Second[target]) < 15).Select(x => x.Key)], Second);
+            foreach (var target in Screens) Fx(pull, s + 40.55, 31597, target, First[target], [.. First.Where(x => Vector2.Distance(x.Value, First[target]) < 7).Select(x => x.Key)], First);
+            foreach (var target in Tethers) Fx(pull, s + 56.4, 32373, target, P(0, -20), [.. Second.Where(x => Vector2.Distance(x.Value, Second[target]) < 15).Select(x => x.Key)], Second);
             Worlds(pull, s + 58.1, 6, 5, Second);
             return pull;
+        }
+    }
+
+    /// <summary>The same pull with everybody in another spot, turned around the middle and maybe mirrored, from a time on.</summary>
+    static Pull Turn(Pull pull, uint[] who, double by, bool mirror, double from = 0)
+    {
+        uint Id(uint id) => id is >= 1 and <= 8 ? who[id - 1] : id;
+        float Way(float h) => (float)((mirror ? Math.PI - h : h) + by);
+        Vector2 At(Vector2 v)
+        {
+            var (x, y) = (v.X - 100.0, (v.Y - 100.0) * (mirror ? -1 : 1));
+            return P(x * Math.Cos(by) + y * Math.Sin(by), y * Math.Cos(by) - x * Math.Sin(by));
+        }
+        uint Side(uint a) => !mirror ? a : a switch { 31638 => 31639, 31639 => 31638, 3452 => 3453, 3453 => 3452, _ => a };
+        Dictionary<uint, Vector2> All(Dictionary<uint, Vector2> at) => at.ToDictionary(x => Id(x.Key), x => At(x.Value));
+
+        var made = new Pull { Territory = pull.Territory, Me = pull.Me };
+        made.Players.AddRange(pull.Players);
+        made.Looks.AddRange(pull.Looks);
+        made.Statuses.AddRange(pull.Statuses.Select(s => s with { Who = Id(s.Who), Id = Side(s.Id) }));
+        made.Casts.AddRange(pull.Casts.Select(c => c.T < from ? c with { Who = Id(c.Who) } : c with { Action = Side(c.Action), At = c.At is { } at ? At(at) : null, Angle = Way(c.Angle) }));
+        made.Track.AddRange(pull.Track.Select(t => t with
+        {
+            At = t.T < from ? t.At.ToDictionary(x => Id(x.Key), x => x.Value) : All(t.At), Tethers = t.Tethers?.Select(x => x with { From = Id(x.From), To = Id(x.To) }).ToList(),
+            Turn = t.Turn?.ToDictionary(x => Id(x.Key), x => Way(x.Value)),
+        }));
+        made.Effects.AddRange(pull.Effects.Select(e => e with
+        {
+            MainTarget = Id(e.MainTarget), Hits = [.. e.Hits.Select(h => h with { Id = Id(h.Id) })], Positions = e.T < from ? e.Positions.ToDictionary(x => Id(x.Key), x => x.Value) : All(e.Positions),
+            Source = e.T < from ? e.Source : At(e.Source), Place = e.T >= from && e.Place is { } place ? At(place) : e.Place, Angle = e.Angle is { } angle ? Way(angle) : null,
+        }));
+        return made;
+    }
+
+    /// <summary>Clean runs in random patterns, everybody up to 0.3 yalms off their spot.</summary>
+    static void Shuffled(Action<string, bool, WipeReport> check)
+    {
+        var dice = new Random(5);
+        Dictionary<uint, Vector2> Loose(Dictionary<uint, Vector2> at) => at.ToDictionary(x => x.Key, x =>
+        {
+            var (r, a) = (0.3 * Math.Sqrt(dice.NextDouble()), dice.NextDouble() * Math.Tau);
+            return x.Value + new Vector2((float)(r * Math.Sin(a)), (float)(r * Math.Cos(a)));
+        });
+        uint[] People() { uint[] who = [1, 2, 3, 4, 5, 6, 7, 8]; dice.Shuffle(who); return who; }
+        foreach (var name in new[] { "delta", "sigma", "omega" })
+        {
+            WipeReport? bad = null;
+            for (var i = 0; i < 300 && bad == null; i++)
+            {
+                Pull pull;
+                if (name == "delta") pull = Turn(new DeltaPull { Fists = Loose(AtFists), Arms = Loose(AtArms), Monitors = Loose(AtMonitors), World = Loose(AtWorlds) }.Build(), People(), dice.Next(4) * Math.PI / 2, dice.Next(2) == 0);
+                else if (name == "sigma")
+                {
+                    var s = new SigmaPull(dice.Next(2) == 0, dice.Next(8) * 45);
+                    (s.Spread, s.Towers, s.World) = (Loose(s.Spread), Loose(s.Towers), Loose(s.World));
+                    pull = Turn(s.Build(), People(), dice.Next(8) * Math.PI / 4, dice.Next(2) == 0, 545);
+                }
+                else
+                {
+                    var o = new OmegaPull();
+                    (o.First, o.Second) = (Loose(o.First), Loose(o.Second));
+                    pull = Turn(o.Build(), People(), dice.Next(4) * Math.PI / 2, dice.Next(2) == 0);
+                }
+                var r = Look(pull);
+                if (r.Mistakes.Count > 0) bad = r;
+            }
+            check($"p5 {name}: 300 random clean runs", bad == null, bad ?? Look(Empty()));
         }
     }
 
@@ -188,6 +271,7 @@ static class Phase5Tests
         bool Only(WipeReport r, string kind, params uint[] who) => r.Mistakes.Count == 1 && r.Mistakes[0].Kind == kind && r.Mistakes[0].Who.Order().SequenceEqual(who.Order());
         Mistake? Of(WipeReport r, string kind) => r.Mistakes.FirstOrDefault(m => m.Kind == kind);
 
+        Shuffled(check);
         var r = Look(new DeltaPull().Build());
         check("p5 delta clean", r.Mistakes.Count == 0, r);
         {
@@ -214,6 +298,16 @@ static class Phase5Tests
         check("p5 arm: walked into a good one", Only(r, "p5-arm-hit", 7) && r.Mistakes[0].Sure == Sureness.Sure, r);
         r = Look(new DeltaPull { Lasered = 7, Wrong = true }.Build());
         check("p5 arm: baited on the wrong side", Only(r, "p5-arm-side", 5) && r.Mistakes[0].Text.Contains("hit Gus (BRD)"), r);
+        {
+            // 5 is not there, so the arm takes 3, who only waits for the shield.
+            var pull = new DeltaPull { Arms = With(AtArms, 5, P(8, 2)), Lasered = 7, Wrong = true }.Build();
+            r = Look(pull); check("p5 arm: nobody baited it, so the closest is not to blame", r.Mistakes.All(m => m.Kind != "p5-arm-side"), r);
+        }
+        {
+            // A hit that belongs to no screen landed in the stack.
+            var pull = new DeltaPull().Build(); pull.Effects.RemoveAll(e => e.Action == 31597 && e.MainTarget == 5); Fx(pull, 438.5, 31597, 1, AtMonitors[1], [1, 2, 4], With(AtMonitors, 1, P(-1, 0.6)));
+            r = Look(pull); check("p5 monitor: a random hit in the stack is nobody's fault", r.Mistakes.Count == 0, r);
+        }
         r = Look(new DeltaPull { Turn4 = -MathF.PI / 2 }.Build());
         check("p5 monitor faces the wrong way", Only(r, "p5-monitor-facing", 4), r);
         r = Look(new DeltaPull { Turn4 = 0.1f }.Build());
@@ -258,6 +352,10 @@ static class Phase5Tests
             r = Look(s.Build()); check("p5 sigma: towers of another strat stay quiet", r.Mistakes.Count == 0, r);
             s = new SigmaPull(); s.Spread[1] = Turned(45, 9.5); s.LeftArm = 7; s.Spread[2] = Turned(225, 11.5);
             r = Look(s.Build()); check("p5 sigma: arm not baited", Only(r, "p5-arm-bait", 1), r);
+            s = new SigmaPull { LeftArm = 7 }; s.Spread[7] = Turned(0, 14);
+            r = Look(s.Build()); check("p5 sigma: a marked player too far out took the arm", Only(r, "p5-arm-bait", 7) && r.Mistakes[0].Tip.Contains("3y further in"), r);
+            s = new SigmaPull { NorthWestArm = 5 }; s.World[3] = P(-10, -10);
+            r = Look(s.Build()); check("p5 sigma: worlds quiet when an arm went to the wrong player", r.Mistakes.Count == 0, r);
             s = new SigmaPull(); s.World[8] = P(0, 12);
             r = Look(s.Build()); check("p5 sigma: distant world without its last jump", r.Mistakes.Any(m => m.Kind is "p5-world-near" or "p5-world-missed") && r.Faults.All(f => f.Name.StartsWith("Hal")), r);
             pull = new SigmaPull().Build(); Fx(pull, 556, 31632, 0, P(0, 0), [6], AtWorlds); Fx(pull, 556.6, 31632, 0, P(0, 0), [6, 7], AtWorlds);
@@ -268,8 +366,20 @@ static class Phase5Tests
         check("p5 omega clean", r.Mistakes.Count == 0, r);
         r = Look(new OmegaPull { Clone = (31526, [1, 2, 3, 4, 5, 6, 7, 8]) }.Build());
         check("p5 omega: the whole party in the wrong spot", r.Mistakes.Count == 1 && r.Mistakes[0].Brief == "wrong safe spot, Omega-M's sword circle hit 8 people", r);
-        r = Look(new OmegaPull { Screens = [3, 4, 2] }.Build());
-        check("p5 omega: world holder on the screen side", Of(r, "p5-monitor-side") is { Who: [2], Sure: Sureness.Sure }, r);
+        {
+            var o = new OmegaPull { Screens = [3, 4, 2] }; o.First[2] = P(3, 0);
+            r = Look(o.Build()); check("p5 omega: world holder on the screen side", Of(r, "p5-monitor-side") is { Who: [2], Sure: Sureness.Sure }, r);
+            // Nobody but 3 on the screen side, so the second hit is random.
+            o = new OmegaPull { Screens = [3, 2] }; o.First[4] = P(-4, 14);
+            r = Look(o.Build()); check("p5 omega: a random screen hit is nobody's fault", r.Mistakes.All(m => m.Kind is not ("p5-monitor-side" or "p5-monitor-near" or "p5-world-wrong" or "p5-world-missed")), r);
+            // 7 has only two stacks and holds a tether that was not theirs, so who missed which jump is unknown.
+            o = new OmegaPull { Tethers = [1, 7] }; (o.Second[7], o.Second[8]) = (o.Second[8], P(-9, 12)); o.Second[3] = P(-10, -4);
+            r = Look(o.Build()); check("p5 omega: worlds quiet when the wrong player had the tether", r.Mistakes.All(m => !m.Kind.StartsWith("p5-world-") || m.Kind == "p5-world-near"), r);
+            o = new OmegaPull(); o.Second[8] = P(4, -9);
+            r = Look(o.Build()); check("p5 omega: tether not at the wall", Of(r, "p5-blaster-spot") is { Who: [8] } && Of(r, "p5-blaster") == null, r);
+            o = new OmegaPull(); (o.Second[1], o.Second[8]) = (P(-5, -18.5), P(5, -18.5));
+            r = Look(o.Build()); check("p5 omega: both tethers together", Only(r, "p5-blaster-pair", 1, 8) && r.Faults.Count == 0, r);
+        }
         {
             var o = new OmegaPull(); o.First[7] = P(-14, 13);
             r = Look(o.Build()); check("p5 omega: near world came back", Only(r, "p5-world-missed", 7), r);
@@ -283,6 +393,8 @@ static class Phase5Tests
             r = Look(pull); check("p5 solar ray: one tank took both", Only(r, "p5-buster-swap", 1, 2) && r.Headline == "P5 | YOU took both Solar Rays, no swap and no invuln" && r.Faults.Count == 0, r);
             pull.Deaths.Clear();
             r = Look(pull); check("p5 solar ray: invuln is fine", r.Mistakes.Count == 0, r);
+            pull = Empty(); Fx(pull, 300, 33196, 1, P(0, 0), [1, 2], at); Fx(pull, 303.2, 31489, 2, P(0, 0), [2], at, damage: 900000); pull.Deaths.Add(new(303.4, 2));
+            r = Look(pull); check("p5 solar ray: swapped, but the tanks stood together", Only(r, "p5-buster-tanks", 1, 2) && r.Faults.Count == 0, r);
             pull = Empty(); Fx(pull, 300, 33196, 1, P(0, 0), [1, 5], at); Fx(pull, 303.2, 31489, 2, P(0, 0), [2], at);
             r = Look(pull); check("p5 solar ray: melee too close", Only(r, "p5-buster", 5), r);
         }

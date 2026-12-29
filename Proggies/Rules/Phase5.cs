@@ -10,7 +10,7 @@ public sealed partial class PullAnalyzer
 {
     internal static readonly Dictionary<string, string> Phase5Labels = new()
     {
-        ["p5-buster"] = "P5 Solar Ray, too close to a tank", ["p5-buster-swap"] = "P5 Solar Ray, no swap or invuln", ["p5-buster-aggro"] = "P5 Solar Ray, no tank had aggro",
+        ["p5-buster"] = "P5 Solar Ray, too close to a tank", ["p5-buster-swap"] = "P5 Solar Ray, no swap or invuln", ["p5-buster-tanks"] = "P5 Solar Ray, tanks too close", ["p5-buster-aggro"] = "P5 Solar Ray, no tank had aggro",
         ["p5-fist-swap"] = "P5 fists, did not swap", ["p5-fist-colour"] = "P5 fists, same colour together", ["p5-fist-apart"] = "P5 fists, partner too far away",
         ["p5-tether-late"] = "P5 tether not broken in time", ["p5-tether-early"] = "P5 tether broken too early",
         ["p5-shield-near"] = "P5 too close to Beyond Defense", ["p5-shield-bait"] = "P5 baited Beyond Defense with a green tether",
@@ -19,7 +19,7 @@ public sealed partial class PullAnalyzer
         ["p5-swivel"] = "P5 hit by Swivel Cannon", ["p5-dodge"] = "P5 hit by a clone or a big cleave", ["p5-laser"] = "P5 hit by Rear Lasers",
         ["p5-world-missed"] = "P5 did not take a world jump", ["p5-world-wrong"] = "P5 world went to a bystander", ["p5-world-near"] = "P5 too close to a world",
         ["p5-glitch"] = "P5 symbol tether at the wrong distance", ["p5-glitch-pair"] = "P5 symbol tether, both off", ["p5-cone"] = "P5 two in one Wave Cannon",
-        ["p5-tower"] = "P5 tower missed", ["p5-blaster"] = "P5 too close to a Blaster",
+        ["p5-tower"] = "P5 tower missed", ["p5-blaster"] = "P5 too close to a Blaster", ["p5-blaster-spot"] = "P5 Blaster not taken to the wall", ["p5-blaster-pair"] = "P5 Blasters too close together",
     };
 
     private const uint P5RunDelta = 31624, P5RunSigma = 32788, P5RunOmega = 32789;
@@ -27,7 +27,7 @@ public sealed partial class PullAnalyzer
     private const uint P5FistFine = 31482, P5FistAlone = 31483, P5BlueFist = 15709, P5YellowFist = 15710, P5TetherBreak = 31587, P5TetherTimeout = 32505;
     private const uint P5ShieldHit = 31528, P5PileStack = 31529, P5ArmFirst = 31600, P5ArmTurn = 31601, P5ArmPulse = 31602, P5SigmaCannon = 31604;
     private const uint P5MonitorHit = 31597, P5OmegaScreenRight = 31638, P5OmegaScreenLeft = 31639, P5BlasterHit = 32373;
-    private const uint P5PlayerScreenRight = 3452, P5PlayerScreenLeft = 3453, P5MagicVuln = 2941;
+    private const uint P5PlayerScreenRight = 3452, P5PlayerScreenLeft = 3453, P5MagicVuln = 2941, P5Dynamis = 3444;
     private static readonly HashSet<uint> P5SolarFirst = [33196, 33197], P5SolarSecond = [31489, 31490], P5Swivel = [31636, 31637], P5RearLaser = [31631, 31632];
     private static readonly HashSet<ushort> P5GreenTether = [200, 224], P5BlueTether = [201, 225];
 
@@ -64,7 +64,7 @@ public sealed partial class PullAnalyzer
         Explain([P5NearFirst, P5NearJump, P5DistantFirst, P5DistantJump], "p5-world", "p5-arm-bait");
         Explain([P5SigmaCannon], "p5-glitch", "p5-cone", "p5-arm");
         Explain([P5BlasterHit], "p5-blaster");
-        nobodysFault.UnionWith(["p5-buster-swap", "p5-buster-aggro", "p5-fist-colour", "p5-fist-apart", "p5-tether-late", "p5-tether-early", "p5-monitor-near", "p5-world-wrong", "p5-world-near", "p5-glitch-pair", "p5-cone"]);
+        nobodysFault.UnionWith(["p5-buster-swap", "p5-buster-tanks", "p5-buster-aggro", "p5-blaster-pair", "p5-fist-colour", "p5-fist-apart", "p5-tether-late", "p5-tether-early", "p5-monitor-near", "p5-world-wrong", "p5-world-near", "p5-glitch-pair", "p5-cone"]);
 
         var (delta, sigma, omega) = (P5Began(P5RunDelta), P5Began(P5RunSigma), P5Began(P5RunOmega));
         var solar = pull.Effects.Where(e => P5SolarFirst.Contains(e.Action)).Select(e => (double?)e.T - 6).Min();
@@ -120,10 +120,16 @@ public sealed partial class PullAnalyzer
                 continue;
             }
             var near = P5Struck(e).Where(p => p != target && Role(p) != 'T').ToList();
-            if (near.Count > 0) Add(e.T, Sureness.Likely, [.. near], "p5-buster", $"{Names(near)} stood within 5y of {Who(target)} at Solar Ray", $"{Nicks(near)} too close to {Own(target)} Solar Ray", "stay behind the boss, 5y away from both tanks");
+            // With half the party in it, it can just as well be the tank who stood in the wrong place.
+            if (near.Count > 0) Add(e.T, near.Count > 2 ? Sureness.Unsure : Sureness.Likely, [.. near], "p5-buster", $"{Names(near)} stood within 5y of {Who(target)} at Solar Ray", $"{Nicks(near)} too close to {Own(target)} Solar Ray", "stay behind the boss, 5y away from both tanks");
             if (!P5SolarSecond.Contains(e.Action) || !pull.Deaths.Any(x => x.Id == target && x.T >= e.T - 0.1 && x.T < e.T + 2)) continue;
             var before = pull.Effects.LastOrDefault(f => P5SolarFirst.Contains(f.Action) && f.T < e.T && f.T > e.T - 5);
             if (before == null || !before.Hits.Any(h => h.Id == target)) continue;
+            if (P5Aimed(before) is not 0 and var one && one != target)
+            {
+                Add(e.T, Sureness.Sure, [one, target], "p5-buster-tanks", $"{Who(target)} stood within 5y of {Who(one)} at the first Solar Ray and got the vuln too", $"{Nicks([one, target])} less than 5y apart at Solar Ray", "tanks: keep more than 5y between you, both hits have a radius of 5y");
+                continue;
+            }
             var tanks = players.Keys.Where(p => Role(p) == 'T' && Alive(p, before.T)).OrderBy(p => p == target ? 0 : 1).ToArray();
             Add(e.T, Sureness.Sure, tanks, "p5-buster-swap", $"{Who(target)} took both Solar Rays without invuln up", $"{Nick(target)} took both Solar Rays, no swap and no invuln", "Provoke during the first cast, or press invuln before it ends");
         }
@@ -220,7 +226,11 @@ public sealed partial class PullAnalyzer
     {
         if (P5Hits(start, end, P5ShieldHit).FirstOrDefault() is not { } e || P5Aimed(e) is not (not 0 and var target)) return;
         if (greens.Count == 4 && greens.Contains(target))
-            Add(e.T, Sureness.Likely, [target], "p5-shield-bait", $"{Who(target)} had a green tether but was one of the two closest to the middle, so Beyond Defense went there", $"Beyond Defense on {Nick(target)}, who had a green tether", "bait your arm at the wall, the short blues bait the shield");
+        {
+            // With a short blue dead, somebody else had to be the second closest.
+            if (P5Everybody(e.T)) Add(e.T, Sureness.Likely, [target], "p5-shield-bait", $"{Who(target)} had a green tether but was one of the two closest to the middle, so Beyond Defense went there", $"Beyond Defense on {Nick(target)}, who had a green tether", "bait your arm at the wall, the short blues bait the shield");
+            return;
+        }
         var near = P5Struck(e).Where(p => p != target).ToList();
         if (near.Count > 0) Add(e.T, Sureness.Likely, [.. near], "p5-shield-near", $"{Names(near)} stood within 5y of {Who(target)} at Beyond Defense", $"{Nicks(near)} too close to Beyond Defense on {Nick(target)}", "stay more than 5y away from the shield target");
     }
@@ -246,8 +256,8 @@ public sealed partial class PullAnalyzer
             if (first.Action == P5ArmFirst && P5FromMiddle(at) > 15 && Math.Abs(turn) is > 0.2f and < 0.5f && Math.Abs(aim) is > 0.1f and < 2.4f && turn * aim < 0 && Where(aimedAt) is { } then)
             {
                 var closest = then.Where(p => players.ContainsKey(p.Key) && Alive(p.Key, aimedAt)).OrderBy(p => Vector2.Distance(p.Value, at)).Take(2).ToList();
-                // Only when that is clear, and the arm really went towards them.
-                if (closest.Count == 2 && Vector2.Distance(closest[1].Value, at) - Vector2.Distance(closest[0].Value, at) > 1 && Math.Abs(Side(Toward(at, closest[0].Value), first.Angle.Value)) < 0.35f)
+                // Only when that is clear, and the arm really went towards them. Far away it was not a bait, the one who belonged there is missing.
+                if (closest.Count == 2 && Vector2.Distance(closest[0].Value, at) < 8 && Vector2.Distance(closest[1].Value, at) - Vector2.Distance(closest[0].Value, at) > 1 && Math.Abs(Side(Toward(at, closest[0].Value), first.Angle.Value)) < 0.35f)
                 {
                     var bait = closest[0].Key;
                     Add(hit[0].T, Sureness.Likely, [bait], "p5-arm-side", $"{Who(bait)} baited an arm on the wrong side, so it turned through the arena and hit {Names(victims)}", $"{Nick(bait)} baited an arm on the wrong side, it hit {Nicks(victims)}", "look which way the arm turns and hug it on the other side");
@@ -264,25 +274,33 @@ public sealed partial class PullAnalyzer
         var hits = P5Hits(start, end, P5MonitorHit);
         if (hits.Count == 0) return;
         var t = hits[0].T;
-        P5TooCloseMonitors(hits, t);
-        var boss = pull.Casts.LastOrDefault(c => c.Action is P5OmegaScreenRight or P5OmegaScreenLeft && c.T < t && c.T > t - 12);
+        var boss = P5BossScreen(t);
         var holder = pull.Statuses.LastOrDefault(s => s.Id is P5PlayerScreenRight or P5PlayerScreenLeft && !s.Gone && s.T < t && s.T > t - 13 && players.ContainsKey(s.Who));
         if (boss == null || holder == null || !Alive(holder.Who, t)) return;
         var turn = pull.Track.LastOrDefault(x => x.T <= t + 0.1 && x.T > t - 0.6)?.Turn;
-        if (turn == null || !turn.TryGetValue(holder.Who, out var angle)) return;
-        static Vector2 Covers(float facing, bool right) => new Vector2(-MathF.Cos(facing), MathF.Sin(facing)) * (right ? 1 : -1);
-        if (Vector2.Dot(Covers(boss.Angle, boss.Action == P5OmegaScreenRight), Covers(angle, holder.Id == P5PlayerScreenRight)) > 0.5f)
+        if (turn == null || !turn.TryGetValue(holder.Who, out var angle) || !hits[0].Positions.TryGetValue(holder.Who, out var from)) return;
+        var (theirs, own) = (P5Covers(boss.Angle, boss.Action == P5OmegaScreenRight), P5Covers(angle, holder.Id == P5PlayerScreenRight));
+        P5TooCloseMonitors(hits, t, at => Vector2.Dot(at - Center, theirs) > 0 || Vector2.Dot(at - from, own) > 0);
+        if (Vector2.Dot(theirs, own) > 0.5f)
             Add(t, Sureness.Likely, [holder.Who], "p5-monitor-facing", $"{Whose(holder.Who)} monitor covered the same half as Final Omega's screen", $"{Own(holder.Who)} monitor faced the wrong way", "turn so your screen covers the half that Final Omega's does not");
     }
 
-    /// <summary>Every monitor hit has a radius of 7 yalms and is meant for one player.</summary>
-    private void P5TooCloseMonitors(List<PullEffect> hits, double t)
+    private PullCast? P5BossScreen(double t) => pull.Casts.LastOrDefault(c => c.Action is P5OmegaScreenRight or P5OmegaScreenLeft && c.T < t && c.T > t - 12);
+
+    /// <summary>The direction a screen covers, for somebody who looks this way.</summary>
+    private static Vector2 P5Covers(float facing, bool right) => new Vector2(-MathF.Cos(facing), MathF.Sin(facing)) * (right ? 1 : -1);
+
+    /// <summary>
+    /// Every monitor hit has a radius of 7 yalms and is meant for one player. A screen with fewer than two players on its side
+    /// hits somebody else at random, and those are not to blame for standing together.
+    /// </summary>
+    private void P5TooCloseMonitors(List<PullEffect> hits, double t, Func<Vector2, bool> covered)
     {
         var said = new HashSet<(uint, uint)>();
         foreach (var e in hits.Where(e => e.T < t + 1))
         {
             var target = P5Aimed(e);
-            if (target == 0) continue;
+            if (target == 0 || !e.Positions.TryGetValue(target, out var at) || !covered(at)) continue;
             foreach (var other in P5Struck(e).Where(p => p != target && Alive(p, e.T)))
                 if (said.Add((Math.Min(target, other), Math.Max(target, other))))
                     Add(e.T, Sureness.Sure, [target, other], "p5-monitor-near", $"{Who(other)} stood within 7y of {Who(target)} at the monitors", $"{Nicks([target, other])} less than 7y apart at the monitors", "keep 7y to everybody, go to your own marker");
@@ -306,7 +324,7 @@ public sealed partial class PullAnalyzer
                 var others = P5Struck(e).Where(p => p != target && Alive(p, e.T)).ToList();
                 if (target != 0 && others.Count > 0) Add(e.T, Sureness.Sure, [target, .. others], "p5-cone", $"{Names(others)} stood in the Wave Cannon of {Who(target)}", $"{Nicks([target, .. others])} in the same Wave Cannon", "one player per marker, all eight spread evenly");
             }
-            P5SpreadArms(t, cones);
+            if (glitch != null) P5SpreadArms(t, cones, glitch.Id == 3428 ? 19 : 11.5f);
             if (glitch != null) P5SigmaTowers(start, end, cones[0].Positions, pairs, glitch.Id == 3428);
         }
         var burned = new HashSet<uint>(); // it keeps turning, so once per player
@@ -314,11 +332,20 @@ public sealed partial class PullAnalyzer
             if (P5Struck(e).Where(burned.Add).ToList() is { Count: > 0 } hit)
                 Add(e.T, Sureness.Sure, [.. hit], "p5-laser", $"{Names(hit)} got hit by the Rear Lasers", $"Rear Lasers hit {Nicks(hit)}", "stay behind the laser, it turns the way its arrows show");
         P5CloneHits(start + 50, end);
-        P5Worlds(start + 45, end, (t, _) => P5Hits(t - 1.5, t + 1.5, P5ArmPulse).Select(P5Aimed).Where(p => p != 0).ToHashSet());
+        P5Worlds(start + 45, end, (t, _) => P5Hits(t - 1.5, t + 1.5, P5ArmPulse) is var arms && arms.All(Across) ? arms.Select(P5Aimed).ToHashSet() : []);
+
+        // The two arm baiters stand straight across from an arm. If it went elsewhere, it hit somebody who had a different job.
+        bool Across(PullEffect e)
+        {
+            if (P5Aimed(e) is not (not 0 and var p) || !e.Positions.TryGetValue(p, out var at) || P5FromMiddle(e.Source) < 10) return false;
+            var line = Vector2.Normalize(at - e.Source);
+            return Math.Abs(line.X * (Center.Y - e.Source.Y) - line.Y * (Center.X - e.Source.X)) < 4;
+        }
     }
 
     /// <summary>The two players without a Wave Cannon marker have to be the farthest from the arms.</summary>
-    private void P5SpreadArms(double t, List<PullEffect> cones)
+    /// <param name="goal">Where LPDU stands, counted from the middle.</param>
+    private void P5SpreadArms(double t, List<PullEffect> cones, float goal)
     {
         var arms = P5Hits(t - 1.5, t + 1.5, P5ArmPulse);
         var marked = cones.Select(P5Aimed).ToHashSet();
@@ -329,7 +356,11 @@ public sealed partial class PullAnalyzer
             var target = P5Aimed(e);
             if (marked.Contains(target))
             {
-                if (free.Count == 1 && e.Positions.TryGetValue(free[0], out var own))
+                if (free.Count != 1 || !e.Positions.TryGetValue(free[0], out var own) || !e.Positions.TryGetValue(target, out var taken)) continue;
+                // Whoever is off their distance did it. When neither is, somebody stood at the wrong marker, and that is not clear from here.
+                if (P5FromMiddle(taken) > goal + 1.5f && P5FromMiddle(own) > goal - 1.5f)
+                    Add(e.T, Sureness.Likely, [target], "p5-arm-bait", $"{Who(target)} had a Wave Cannon marker, stood {P5FromMiddle(taken):0}y from the middle and got the arm that {Who(free[0])} should have baited", $"{Nick(target)} stood too far out and got the arm", $"stand about {goal:0}y from the middle, {P5FromMiddle(taken) - goal:0}y further in");
+                else if (P5FromMiddle(own) < goal - 1.5f)
                     Add(e.T, Sureness.Likely, [free[0]], "p5-arm-bait", $"{Who(free[0])} had no Wave Cannon marker and should have been the farthest from the arm, but {Who(target)} was, who had one", $"{Nick(free[0])} did not bait the arm, {Nick(target)} got it", $"without a marker you bait an arm from the marker beside Omega-M, you were {P5FromMiddle(own):0}y from the middle");
                 continue;
             }
@@ -434,21 +465,52 @@ public sealed partial class PullAnalyzer
         if (screen.Count > 0)
         {
             var t = screen[0].T;
-            P5TooCloseMonitors(screen, t);
-            // First in line may not take a monitor, the world goes off at the same moment.
+            var covers = Screened(t);
+            if (covers != null) P5TooCloseMonitors(screen, t, covers);
+            // First in line may not take a monitor, the world goes off at the same moment. Not said when the screen hit them at random.
             var holders = P5Hits(t - 3, t + 3, P5NearFirst, P5DistantFirst).Select(P5Aimed).ToHashSet();
-            foreach (var p in screen.Select(P5Aimed).Where(p => p != 0 && holders.Contains(p)).Distinct())
+            foreach (var p in screen.Where(e => covers != null && e.Positions.TryGetValue(P5Aimed(e), out var at) && covers(at)).Select(P5Aimed).Where(holders.Contains).Distinct())
                 Add(t, Sureness.Sure, [p], "p5-monitor-side", $"{Who(p)} had a first in line world and stood on the side of Final Omega's screen", $"{Nick(p)} had a world and stood on the screen side", "first in line: go to the side the screen does not cover");
         }
         var blasts = P5Hits(start + 40, end, P5BlasterHit);
+        var taken = blasts.Select(P5Aimed).Where(p => p != 0).ToHashSet();
+        var pair = false;
         foreach (var e in blasts)
         {
             var target = P5Aimed(e);
-            var others = P5Struck(e).Where(p => p != target && Alive(p, e.T) && !blasts.Any(o => P5Aimed(o) == p)).ToList();
-            if (target != 0 && others.Count > 0) Add(e.T, Sureness.Likely, [.. others], "p5-blaster", $"{Names(others)} stood within 15y of {Whose(target)} Blaster", $"{Nicks(others)} too close to {Own(target)} Blaster", "stay 15y away from the two with tethers, they stand on the beetle's side");
+            if (target == 0 || !e.Positions.TryGetValue(target, out var spot)) continue;
+            var others = P5Struck(e).Where(p => p != target && Alive(p, e.T)).ToList();
+            if (others.Count == 0) continue;
+            if (P5FromMiddle(spot) < 15)
+                Add(e.T, Sureness.Likely, [target], "p5-blaster-spot", $"{Who(target)} had a Blaster tether {P5FromMiddle(spot):0}y from the middle and hit {Names(others)}", $"{Own(target)} Blaster hit {Nicks(others)}", "take the tether to the wall behind the marker beside the beetle");
+            else if (others.Any(taken.Contains))
+            {
+                if (!pair) Add(e.T, Sureness.Sure, [.. taken], "p5-blaster-pair", $"{Names(taken)} stood within 15y of each other with the Blaster tethers", $"{Nicks(taken)} too close with their Blasters", "one tether goes to each side of the beetle, all the way to the wall");
+                pair = true;
+            }
+            else
+                Add(e.T, Sureness.Likely, [.. others], "p5-blaster", $"{Names(others)} stood within 15y of {Whose(target)} Blaster", $"{Nicks(others)} too close to {Own(target)} Blaster", "stay 15y away from the two with tethers, they stand on the beetle's side");
         }
-        P5Worlds(start + 32, end, (t, _) => (t < start + 48 ? P5Hits(t - 1.5, t + 1.5, P5MonitorHit) : P5Hits(t - 4, t, P5BlasterHit)).Select(P5Aimed).Where(p => p != 0).ToHashSet());
+        P5Worlds(start + 32, end, (t, _) => t < start + 48 ? Screens(t) : Tethers(t));
+
+        Func<Vector2, bool>? Screened(double t) => P5BossScreen(t) is { } boss ? at => Vector2.Dot(at - Center, P5Covers(boss.Angle, boss.Action == P5OmegaScreenRight)) > 0 : null;
+
+        // Hit by a screen or a tether does not mean that it was their job. Two on the screen side with two stacks, later two with three stacks.
+        HashSet<uint> Screens(double t)
+        {
+            var hits = P5Hits(t - 1.5, t + 1.5, P5MonitorHit);
+            var covers = Screened(t);
+            return covers != null && hits.All(e => P5Aimed(e) is not 0 and var p && e.Positions.TryGetValue(p, out var at) && covers(at) && P5Stacks(p, t) is null or 2) ? hits.Select(P5Aimed).ToHashSet() : [];
+        }
+        HashSet<uint> Tethers(double t)
+        {
+            var hits = P5Hits(t - 4, t, P5BlasterHit);
+            return hits.All(e => P5Aimed(e) is not 0 and var p && P5Stacks(p, t) is null or 3) ? hits.Select(P5Aimed).ToHashSet() : [];
+        }
     }
+
+    /// <summary>Stacks of Quickening Dynamis, null when none were recorded.</summary>
+    private int? P5Stacks(uint who, double t) => pull.Statuses.LastOrDefault(s => s.Who == who && s.Id == P5Dynamis && s.T <= t) is { Gone: false, Stacks: > 0 } s ? s.Stacks : null;
 
     private void P5CloneHits(double from, double to)
     {
