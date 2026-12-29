@@ -173,12 +173,13 @@ public sealed partial class PullAnalyzer
             (of[stacks[0]], of[stacks[1]]) = straight ? (marked[0], marked[1]) : (marked[1], marked[0]);
         }
 
-        // A marked tank may take the stack alone in the north. One who dies alone in the south was left there by the group.
+        // A marked tank may take the stack alone, in the north. Alone in the south with everybody else in the other stack looks the same
+        // whether it was agreed or not, so that is only a guess. One who dies alone while the group is scattered did not solo.
         bool Died(PullEffect e) => pull.Deaths.Any(d => d.Id == of[e] && Math.Abs(d.T - e.T) < 2 && ReferenceEquals(KillingHit(d), e));
-        bool Solo(PullEffect e) => known && Role(of[e]) == 'T' && (P4OffSouth(at[of[e]]) > 110 || P4Hit(e) is [var only] && only == of[e] && (P4OffSouth(at[of[e]]) > 40 || !Died(e)));
+        bool Solo(PullEffect e) => known && Role(of[e]) == 'T' && (P4OffSouth(at[of[e]]) > 110 || P4Hit(e) is [var only] && only == of[e] && (P4OffSouth(at[of[e]]) > 40 || !Died(e) || alive.All(p => p == only || stacks.Any(s => s != e && P4Hit(s).Contains(p)))));
         foreach (var e in stacks.Where(Solo))
             if (P4Hit(e).Length == 1 && Died(e))
-                Add(e.T, Sureness.Likely, [of[e]], "p4-solo", $"{Who(of[e])} took a stack alone and died to it", $"{Nick(of[e])} died soloing a stack", "solo a stack only with invuln or big cooldowns, else go south");
+                Add(e.T, P4OffSouth(at[of[e]]) > 40 ? Sureness.Likely : Sureness.Unsure, [of[e]], "p4-solo", $"{Who(of[e])} took a stack alone and died to it", $"{Nick(of[e])} died soloing a stack", "solo a stack only with invuln or big cooldowns, else go south");
         var few = stacks.Where(e => P4Hit(e).Length < 4 && !Solo(e)).ToList();
         var twice = P4Hit(stacks[0]).Intersect(P4Hit(stacks[1])).ToList();
         if (few.Count == 0 && twice.Count == 0) return;
@@ -339,10 +340,10 @@ public sealed partial class PullAnalyzer
             P4Hp(group[0].Hit.T, group, group[0].Hit.Action == P4Line ? "a single line" : "a full stack", "Mechanic was fine, needs more healing or mit");
     }
 
-    private void P4Hp(double t, List<(PullDeath Death, PullEffect Hit)> low, string what, string tip)
+    private void P4Hp(double t, List<(PullDeath Death, PullEffect Hit)> low, string what, string tip, bool certain = true)
     {
         string Hp((PullDeath Death, PullEffect Hit) x) => x.Hit.Hits.First(h => h.Id == x.Death.Id) is { MaxHp: > 0 } h ? $" ({100 * h.Hp / h.MaxHp}%)" : "";
-        Add(t, low.All(x => Hp(x) != "") ? Sureness.Sure : Sureness.Likely, [], "hp", $"{Names(low.Select(x => x.Death.Id))} died to {what}, so HP or mitigation was too low", $"HP too low for {what}: {string.Join(" + ", low.Select(x => Nick(x.Death.Id) + Hp(x)))}", tip);
+        Add(t, certain && low.All(x => Hp(x) != "") ? Sureness.Sure : Sureness.Likely, [], "hp", $"{Names(low.Select(x => x.Death.Id))} died to {what}, so HP or mitigation was too low", $"HP too low for {what}: {string.Join(" + ", low.Select(x => Nick(x.Death.Id) + Hp(x)))}", tip);
     }
 
     /// <summary>Kills everybody when Omega is above 20%. Below that it is a hit that needs HP and mits.</summary>
@@ -354,6 +355,6 @@ public sealed partial class PullAnalyzer
         var left = pull.Track.Where(x => x.T <= blue.T && x.T > blue.T - 3 && x.Foes != null).SelectMany(x => x.Foes!.Where(f => omega.Contains(f.Key) && f.Value.Hp > 0).Select(f => (int?)f.Value.Hp)).LastOrDefault();
         if (left > 20) Add(blue.T, Sureness.Sure, [], "p4-enrage", $"Omega was still at {left}% when Blue Screen hit, it has to be at 20% or less", $"Omega still at {left}%, Blue Screen needs 20%", "");
         else if (left == null && died.Count >= 7) Add(blue.T, Sureness.Unsure, [], "p4-enrage", "Blue Screen killed everybody: Omega was above 20%, or there was no mitigation", "Blue Screen killed everybody, Omega above 20%?", "");
-        else P4Hp(blue.T, [.. died.Select(d => (d, blue))], "Blue Screen", $"{(left == null ? "" : "Omega was low enough. ")}Full HP, shields and mits before it lands");
+        else P4Hp(blue.T, [.. died.Select(d => (d, blue))], "Blue Screen", $"{(left == null ? "" : "Omega was low enough. ")}Full HP, shields and mits before it lands", left != null);
     }
 }

@@ -18,7 +18,7 @@ static class Phase4Tests
         public readonly List<(uint Action, double T, uint Who)> Rings = [];
         public Dictionary<uint, string> Named = new() { [MT] = "MT", [OT] = "OT", [H1] = "H1", [M1] = "M1", [M2] = "M2" };
         public bool Markers = true;
-        public byte Omega = 15;
+        public byte? Omega = 15;
         public uint Hp = 80000;
         public string[] Buffs = [];
 
@@ -58,7 +58,7 @@ static class Phase4Tests
             }
             foreach (var (action, t, who) in Rings) pull.Effects.Add(new(t, action, "Rapid-fire Wave Cannon", 0, new(100, 100), [new(who, 40000, Hp, 80000)], []));
             pull.Effects.Add(new(562.2, 31612, "Blue Screen", 0, new(100, 100), [.. Everybody.Where(p => Up(p, 562.2)).Select(p => new PullHit(p, 76000, Hp, 80000, 0, Buffs))], []));
-            pull.Track.Add(new(561.9, [], Foes: new() { [Boss] = new(100, 100, 0, Omega) }));
+            if (Omega is { } omega) pull.Track.Add(new(561.9, [], Foes: new() { [Boss] = new(100, 100, 0, omega) }));
             foreach (var (who, t) in Dead) pull.Deaths.Add(new(t, who));
             var named = Named.ToDictionary(x => Party.First(p => p.Id == x.Key).Name, x => x.Value);
             return PullAnalyzer.Analyze(pull, "H2", named, "MTRH");
@@ -114,7 +114,8 @@ static class Phase4Tests
         { var x = new Try(); x.Stack[0][H1] = On(330); Only("marked player not south", x, "p4-late", Sureness.Likely, H1); }
         { var x = new Try(); x.Stack[0][H1] = Try.South(false); Only("marked player on the wrong side: not on the people there", x, "p4-side", Sureness.Likely, H1); }
         { var x = new Try(); x.Stack[0][H1] = On(185); Only("marked player due south, group on its spot", x, "p4-late", Sureness.Likely, H1); }
-        { var x = new Try().Both(3, MT, M2); foreach (var p in new[] { R1, H1, M1 }) x.Stack[2][p] = Try.South(false); x.Dead.Add((MT, 547.6)); var r = x.Report(); check("p4 tank left alone with the stack in the south", r.Mistakes.Count == 3 && r.Mistakes.All(m => m.Kind == "p4-side") && r.Faults.Count == 3 && !r.Mistakes.Any(m => m.Who.Contains(MT)), r); }
+        { var x = new Try().Both(3, MT, M2); foreach (var p in new[] { R1, H1, M1 }) x.Stack[2][p] = Try.South(false); x.Dead.Add((MT, 547.6)); Only("tank dies alone in the south, all others in the other stack: agreed or not, only a guess", x, "p4-solo", Sureness.Unsure, MT); }
+        { var x = new Try().Both(3, MT, M2); x.Stack[2][R1] = On(330); x.Stack[2][H1] = On(345); x.Stack[2][M1] = Try.South(false); x.Dead.Add((MT, 547.6)); var r = x.Report(); check("p4 tank dies alone in the south while the group is scattered", r.Mistakes.Count > 0 && !r.Mistakes.Any(m => m.Who.Contains(MT)) && r.Mistakes.SelectMany(m => m.Who).Order().SequenceEqual([H1, M1, R1]), r); }
         { var x = new Try().Both(3, MT, M2); x.Stack[2][MT] = On(337.5); x.Dead.Add((MT, 547.6)); Only("tank dies soloing in the north", x, "p4-solo", Sureness.Likely, MT); }
         {
             // Healers south of the melees: maybe the healer fills there.
@@ -140,6 +141,7 @@ static class Phase4Tests
 
         { var x = new Try { Omega = 27 }; foreach (var p in new[] { MT, OT, H1, H2, M1, M2, R1, R2 }) x.Dead.Add((p, 562.4)); var r = x.Report(); check("p4 boss too high at Blue Screen", r.Headline == "P4 BLUE SCREEN | Omega still at 27%, Blue Screen needs 20%" && r.Cause!.Sure == Sureness.Sure, r); }
         { var x = new Try { Hp = 60000 }; x.Dead.Add((R2, 562.4)); var r = x.Report(); check("p4 Blue Screen with too little HP", r.Headline == "P4 BLUE SCREEN | HP too low for Blue Screen: Sue (75%)" && r.Faults.Count == 0, r); }
+        { var x = new Try { Hp = 60000, Omega = null }; x.Dead.Add((R2, 562.4)); Only("Blue Screen without Omega's HP is not certain", x, "hp", Sureness.Likely); }
         { var x = new Try { Hp = 40000 }; x.Dead.Add((R2, 527.2)); var r = x.Report(); check("p4 full stack with too little HP", r.Cause is { Kind: "hp" } && r.Headline == "P4 CANNON 1/3 | HP too low for a full stack: Sue (50%)", r); }
 
         { var x = new Try().Both(1, H1, M1, M2); x.Dead.AddRange([(H1, 527.2), (MT, 527.3), (R1, 527.3), (M1, 527.3), (M2, 527.3)]); var r = x.Report(); check("p4 wipe headline names the missed swap", r.Headline == "P4 CANNON 1/3 | probably: both stacks west, Sam had to go east" && r.Faults.Count == 1, r); }
