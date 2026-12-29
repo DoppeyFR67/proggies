@@ -12,7 +12,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/FFXIV-plugin-7a4bff?style=flat-square&labelColor=0b1030" alt="FFXIV plugin">
   <img src="https://img.shields.io/badge/Dalamud-API_15-ff6fa8?style=flat-square&labelColor=0b1030" alt="Dalamud API 15">
-  <img src="https://img.shields.io/badge/TOP-P1_+_P2_tethers-ffd166?style=flat-square&labelColor=0b1030" alt="TOP P1 and P2 tethers">
+  <img src="https://img.shields.io/badge/TOP-P1_to_P6-ffd166?style=flat-square&labelColor=0b1030" alt="TOP P1 to P6">
   <img src="https://img.shields.io/badge/strats-LPDU-64f4e4?style=flat-square&labelColor=0b1030" alt="LPDU strats">
   <img src="https://img.shields.io/badge/uploads-nothing-8be36b?style=flat-square&labelColor=0b1030" alt="Uploads nothing">
 </p>
@@ -53,12 +53,17 @@
 
 ## 🎯 What it can check
 
-| Mechanic in The Omega Protocol, LPDU strats | |
+| The Omega Protocol, LPDU strats | What it looks for |
 |---|---|
-| P1 Program Loop: towers, tethers | ✅ |
-| P1 Pantokrator: groups, stacks, missiles, puddles, flames, tank cones, lasers | ✅ |
-| P2 Party Synergy: distance of the symbol tethers, fire spread | ✅ |
-| Anything else, and every other fight | 🔸 names the first death, shows mits and replay |
+| **P1** Program Loop, Pantokrator | towers, tethers, groups, stacks, missiles, puddles, flames, tank cones, lasers |
+| **P2** Party Synergy, Limitless Synergy | clones, eye laser, symbol tethers, fire spread, stack swaps, line, tank clones, Beyond Defense |
+| **P3** Transition, Hello World, monitors | spots, fists and rings, towers, rots, defamations, tether breaks, monitor spots and facing |
+| **P4** Wave Cannon, Blue Screen | lines, stack swaps, rings, Omega's HP at Blue Screen |
+| **P5** Delta, Sigma, Omega | fists, arms, monitors, tethers, Near and Distant World, towers, clone dodges, Solar Rays |
+| **P6** Alpha Omega | arrows, exaflares, busters, stacks, spreads, flares, limit breaks |
+| Every other fight | 🔸 names the first death, shows mits and replay |
+
+It would rather say "maybe" or nothing than blame the wrong person.
 
 **The P2 tethers in short.** You are tied to the player with your symbol. It counts twice: when the fire spread lands and again when the stacks land.
 
@@ -111,14 +116,14 @@ You are setting this up for your user, on their PC. Steps marked 🧑 happen ins
 - **Proggies isn't in the list:** check that the repository line is saved and ticked, then reload the list in `/xlplugins`.
 - **It is listed but can't be installed:** the plugin is made for Dalamud API 15. After a big game patch, wait for a new version here.
 - **It says nothing after a wipe:** **Settings** → "Explain wipes in chat" has to be on, and everybody has to be dead. In the sim it only speaks up after a mistake.
-- **It blames the wrong person in P1:** the spots are wrong. Fix them in **Spots**, the verdicts are worked out again right away.
+- **It blames the wrong person:** the spots are probably wrong. Fix them in **Spots**, the verdicts are worked out again right away.
 
 **Explaining a verdict to them:** "maybe" means the plugin isn't sure, "probably" means it follows from the strat. Saved pulls are in `%APPDATA%\XIVLauncher\pluginConfigs\Proggies\pulls` as JSON. They contain character names, so don't upload them anywhere without asking.
 
 ## 🧪 How well is it tested?
 
-- **P1** has been in use in real prog.
-- **P2 tethers** are new. They were checked against 8 recorded pulls: every pair it calls wrong really took the extra damage or was already dead.
+- **P1 and P2** were checked against real recorded pulls.
+- **P3 to P6** were only tested on made-up pulls, thousands of clean ones and hundreds of mistakes. Nobody has recorded these phases yet. If a verdict looks wrong, please [open an issue](https://github.com/DoppeyFR67/proggies/issues).
 - **Recording in the simulator** is new and hasn't been tried in game yet.
 - **Full replay with real characters** is experimental, off by default, and can crash the game.
 
@@ -126,7 +131,7 @@ You are setting this up for your user, on their PC. Steps marked 🧑 happen ins
 <summary><b>🔧 For the nerds: how it works</b></summary>
 <br>
 
-- `Proggies/PullAnalyzer.cs`: the rules. Knows nothing about the running game.
+- `Proggies/PullAnalyzer.cs` and `Proggies/Rules/`: the rules, one file per phase. They know nothing about the running game.
 - `Proggies/PullRecorder.cs`: records boss attacks, positions, HP, deaths and raises. Read only.
 - `Proggies/Replay.cs`, `ReplayView.cs`, `Stage.cs`: the replays.
 - `Proggies/Remote.cs`: the IPC call `Proggies.Call(what, json)` for other plugins.
