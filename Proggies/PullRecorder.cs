@@ -140,7 +140,7 @@ public sealed unsafe class PullRecorder : IDisposable
             foreach (var s in p.StatusList)
             {
                 if (InLine.TryGetValue(s.StatusId, out var n)) withNumber[p.EntityId] = n;
-                if (s.StatusId is MidGlitch or FarGlitch) pull.FarGlitch = s.StatusId == FarGlitch;
+                if (s.StatusId is MidGlitch or FarGlitch) pull.FarGlitch ??= s.StatusId == FarGlitch; // the first one is P2, Sigma has it again
             }
         }
         NoteDebuffs(party);
@@ -155,14 +155,15 @@ public sealed unsafe class PullRecorder : IDisposable
         numbered = [.. withNumber.Keys];
     }
 
-    /// <summary>Everything an enemy put on somebody. What players put on each other is left out, there would be hundreds.</summary>
+    /// <summary>All debuffs, and everything else an enemy put on somebody. Buffs players give each other are left out, there would be hundreds.</summary>
     private void NoteDebuffs(List<IPlayerCharacter> party)
     {
         var now = new Dictionary<(uint, uint), (float Left, int Stacks)>();
         foreach (var p in party)
             foreach (var s in p.StatusList)
             {
-                if (s.StatusId == 0 || party.Any(x => x.EntityId == s.SourceId)) continue;
+                // A debuff somebody passed on, like the rots of Hello World, can carry that player as its source.
+                if (s.StatusId == 0 || party.Any(x => x.EntityId == s.SourceId) && s.GameData.ValueNullable?.StatusCategory != 2) continue;
                 var key = (p.EntityId, (uint)s.StatusId);
                 now[key] = (s.RemainingTime, s.Param);
                 if (debuffs.TryGetValue(key, out var before) && before.Stacks == s.Param && s.RemainingTime <= before.Left + 1) continue;
@@ -175,14 +176,15 @@ public sealed unsafe class PullRecorder : IDisposable
 
     private PullTrack Snapshot(List<IPlayerCharacter> party)
     {
-        var foes = Foes().ToList();
+        var actors = Actors().ToList();
         var tethers = new List<PullTether>();
-        foreach (var who in party.Cast<IBattleChara>().Concat(foes))
+        // Clones nobody can target have tethers too.
+        foreach (var who in party.Cast<IBattleChara>().Concat(actors))
             foreach (ref var t in ((Character*)who.Address)->Vfx.Tethers)
                 if (t.Id != 0 && t.TargetId.ObjectId is not (0 or 0xE0000000)) tethers.Add(new(who.EntityId, t.TargetId.ObjectId, t.Id));
         return new(Now, party.ToDictionary(p => p.EntityId, p => new Vector2(MathF.Round(p.Position.X, 1), MathF.Round(p.Position.Z, 1))),
             party.ToDictionary(p => p.EntityId, Health), tethers.Count > 0 ? tethers : null,
-            Actors().ToDictionary(f => f.EntityId, f => new PullFoe(MathF.Round(f.Position.X, 1), MathF.Round(f.Position.Z, 1), MathF.Round(f.Rotation, 2), Health(f), !f.IsTargetable, MathF.Round(f.Position.Y, 1))),
+            actors.ToDictionary(f => f.EntityId, f => new PullFoe(MathF.Round(f.Position.X, 1), MathF.Round(f.Position.Z, 1), MathF.Round(f.Rotation, 2), Health(f), !f.IsTargetable, MathF.Round(f.Position.Y, 1))),
             party.ToDictionary(p => p.EntityId, p => MathF.Round(p.Rotation, 2)),
             party.Any(p => Math.Abs(p.Position.Y - pull!.Height) > 0.05f) ? party.ToDictionary(p => p.EntityId, p => MathF.Round(p.Position.Y, 2)) : null);
     }
