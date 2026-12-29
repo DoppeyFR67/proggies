@@ -25,6 +25,48 @@ static class Phase2Tests
         public (double T, uint Id)[] Dead = [];
         public Vector2 Archer = Mid - new Vector2(22, 0);
         public bool Tethers;
+        /// <summary>Degrees clockwise, how far the eye, the five Omega-M, the first clones, the tether clones and the shield clone are turned.</summary>
+        public float Eye, Men, First, Tanks, Shield;
+        /// <summary>Everybody where they stood a moment before the cones hit, when they were still moving.</summary>
+        public Dictionary<uint, Vector2>? Moving;
+
+        public static Vector2 Turn(Vector2 p, float degrees) => Mid + Vector2.Transform(p - Mid, Matrix3x2.CreateRotation(degrees * MathF.PI / 180));
+
+        /// <summary>A clean run with everything random that the fight rolls, bots as far off their spots as in the simulator.</summary>
+        public static Fight Lucky(Random luck)
+        {
+            Vector2 Near(Vector2 p, float r) { var a = luck.NextSingle() * MathF.Tau; return p + r * luck.NextSingle() * new Vector2(MathF.Sin(a), MathF.Cos(a)); }
+            var (far, shield, blades) = (luck.Next(2) == 0, luck.Next(2) == 0, luck.Next(2) == 0);
+            var f = new Fight(far, shield, blades) { Eye = 45 * luck.Next(8), Men = 45 * luck.Next(8), First = 22.5f + 45 * luck.Next(8), Tanks = 90 * luck.Next(4), Shield = 30 * luck.Next(12), Tethers = luck.Next(2) == 0 };
+            f.Bashed = 1 + (uint)luck.Next(2); f.Pile = [.. All.Where(i => i != f.Bashed)];
+            foreach (var i in All)
+            {
+                f.Opening[i] = Near(f.Opening[i], 1.5f);
+                f.Clones[i] = Turn(Near(f.Clones[i], 1.3f), f.First);
+                f.Spread[i] = Turn(Near(f.Spread[i], far ? 0.4f : 1), f.Eye);
+            }
+            // Two on the same side: whoever is further from the eye swaps with their partner. For far the right side is upside down.
+            f.Marked = [.. All.OrderBy(_ => luck.Next()).Take(2)];
+            uint Row(uint i) => far && i % 2 == 0 ? 3 - (i - 1) / 2 : (i - 1) / 2;
+            if (f.Marked[0] % 2 == f.Marked[1] % 2)
+            {
+                var south = f.Marked.MaxBy(Row); var partner = south % 2 == 1 ? south + 1 : south - 1;
+                (f.Stack[south], f.Stack[partner]) = (f.Stack[partner], f.Stack[south]);
+            }
+            foreach (var i in All) { f.Stack[i] = Turn(Near(f.Stack[i], 0.5f), f.Men); f.Bait[i] = Turn(Near(f.Bait[i], 1), f.Shield); }
+
+            // The spots of the simulator: both tanks clockwise along the wall, the group in the lane between the cones and out of the arrow.
+            var (nw, se) = (Turn(Mid - new Vector2(0, 22), f.Tanks - 45), Turn(Mid - new Vector2(0, 22), f.Tanks + 135));
+            f.Archer = Turn(Mid - new Vector2(0, 22), 30 * luck.Next(12));
+            var line = Aim(f.Archer, Mid + new Vector2(0, 7.5f));
+            Vector2 Wall(Vector2 clone) => new[] { 0, 3, -3, 6, -6, 9, -9, -12, -15, -18, -21, -24, -27, -30, -33, -36 }.Select(o => Turn(Mid + (clone - Mid) * 19 / 22, 30.27f - o)).OrderByDescending(p => Math.Min(6.1f, Aside(p, f.Archer, line))).First();
+            var spots = new[] { (Clone: nw, Spot: Wall(nw)), (Clone: se, Spot: Wall(se)) };
+            float Out(Vector2 p, (Vector2 Clone, Vector2 Spot) t) => Vector2.Distance(p, t.Clone) * MathF.Sin(Math.Min(MathF.PI / 2, Math.Abs(MathF.IEEERemainder(Aim(t.Clone, p) - Aim(t.Clone, t.Spot), MathF.Tau)) - MathF.PI / 4 - MathF.Asin(0.8f / Vector2.Distance(t.Clone, t.Spot))));
+            var lane = Enumerable.Range(0, 18 * 36).Select(i => Turn(Mid - new Vector2(0, i / 36 * 0.5f), i % 36 * 10))
+                .MinBy(p => 20 * Math.Max(0, 6.15f - Aside(p, f.Archer, line)) + 20 * Math.Max(0, 1.1f - spots.Min(t => Out(p, t))) + Vector2.Distance(p, Mid));
+            foreach (var i in All) f.Lane[i] = i < 3 ? Near(spots[i - 1].Spot, 0.8f) : Near(lane, 0.8f);
+            return f;
+        }
 
         private static Vector2 Far(uint i)
         {
@@ -54,36 +96,38 @@ static class Phase2Tests
 
             // Omega-F north, Omega-M south.
             Cast(125, 31550, Mid);
-            Vector2 female = Mid - new Vector2(0, 10), male = Mid + new Vector2(0, 10);
-            if (blades) { Hit(138.5, 31530, 0, female, Clones, _ => false); Hit(138.5, 31531, 0, female, Clones, i => Math.Abs(Clones[i].X - 100) > 4); }
-            else Hit(138.5, 31533, 0, female, Clones, i => Math.Abs(Clones[i].X - 100) < 5 || Math.Abs(Clones[i].Y - female.Y) < 5);
+            Vector2 female = Turn(Mid - new Vector2(0, 10), First), male = Turn(Mid + new Vector2(0, 10), First);
+            Vector2 Upright(uint i) => Turn(Clones[i], -First);
+            if (blades) { Hit(138.5, 31530, 0, female, Clones, _ => false); Hit(138.5, 31531, 0, female, Clones, i => Math.Abs(Upright(i).X - 100) > 4); }
+            else Hit(138.5, 31533, 0, female, Clones, i => Math.Abs(Upright(i).X - 100) < 5 || Math.Abs(Upright(i).Y - 90) < 5);
             Hit(138.5, shield ? 31525u : 31526u, 0, male, Clones, i => Near(Clones, i, male, 10) != shield);
 
-            Vector2 eye = Mid - new Vector2(0, 45);
+            var eye = Turn(Mid - new Vector2(0, 45), Eye);
             Cast(144, 31521, eye);
             var symbols = new List<PullTether>();
             foreach (var i in new uint[] { 1, 3, 5, 7 }) { symbols.Add(new(i, i + 1, 222)); symbols.Add(new(i + 1, i, 222)); }
             pull.Track.Add(new(144.8, Spread, Tethers: symbols));
             foreach (var i in All) Hit(145, 31535, i, Mid, Spread, j => Near(Spread, j, Spread[i], 7));
-            Hit(145.3, 31521, 0, eye, Spread, i => Math.Abs(Spread[i].X - 100) < 8);
+            Hit(145.3, 31521, 0, eye, Spread, i => Math.Abs(Turn(Spread[i], -Eye).X - 100) < 8);
 
-            var slashes = new[] { 0, 45, -45, 135, -135 }.Select(d => Mid + 13 * new Vector2(MathF.Sin(d * MathF.PI / 180), -MathF.Cos(d * MathF.PI / 180))).ToList();
+            var slashes = new[] { 0, 45, -45, 135, -135 }.Select(d => d + Men).Select(d => Mid + 13 * new Vector2(MathF.Sin(d * MathF.PI / 180), -MathF.Cos(d * MathF.PI / 180))).ToList();
             foreach (var s in slashes) Cast(155, 31526, s);
             foreach (var m in Marked) Hit(156.4, 31536, m, Mid, Stack, j => Near(Stack, j, Stack[m], 6));
             foreach (var s in slashes) Hit(156.5, 31526, 0, s, Stack, i => Near(Stack, i, s, 10));
 
             Cast(175, 31544, Mid);
-            Vector2 nw = Mid - new Vector2(15.6f, 15.6f), se = Mid + new Vector2(15.6f, 15.6f), archer = Archer;
+            Vector2 nw = Turn(Mid - new Vector2(15.6f, 15.6f), Tanks), se = Turn(Mid + new Vector2(15.6f, 15.6f), Tanks), archer = Archer;
             if (Tethers) pull.Track.Add(new(193.2, Lane, Tethers: [new(60, North, 84), new(61, South, 84)], Foes: new() { [60] = new(nw.X, nw.Y, 0, 100), [61] = new(se.X, se.Y, 0, 100) }));
+            if (Moving != null) { pull.Track.Add(new(193.37, Moving)); pull.Track.Add(new(193.39, Moving)); }
             var line = Aim(archer, Mid + new Vector2(0, 7.5f));
             Hit(193.4, 31539, 0, archer, Lane, i => Aside(Lane[i], archer, line) < 5, line);
             foreach (var (clone, holder) in new[] { (nw, North), (se, South) })
             {
-                var aim = Aim(clone, Lane[holder]);
+                var aim = Aim(clone, (Moving ?? Lane)[holder]);
                 Hit(193.5, 32629, 0, clone, Lane, i => Math.Abs(MathF.IEEERemainder(Aim(clone, Lane[i]) - aim, MathF.Tau)) < MathF.PI / 4, aim, 300000);
             }
-            Hit(204.5, 31528, Bashed, Mid + new Vector2(22, 0), Bait, i => Near(Bait, i, Bait[Bashed], 5));
-            Hit(207.7, 31529, 4, Mid + new Vector2(12, 2), Bait, Pile.Contains);
+            Hit(204.5, 31528, Bashed, Turn(Mid + new Vector2(22, 0), Shield), Bait, i => Near(Bait, i, Bait[Bashed], 5));
+            Hit(207.7, 31529, Bashed == 4 ? 3u : 4u, Turn(Mid + new Vector2(12, 2), Shield), Bait, Pile.Contains);
             foreach (var (t, id) in Dead) pull.Deaths.Add(new(t, id));
             return PullAnalyzer.Analyze(pull, "H2", named ? Party.ToDictionary(p => p.Name + " Test", p => p.Spot) : [], "MTRH");
         }
@@ -101,6 +145,8 @@ static class Phase2Tests
         foreach (var far in new[] { false, true })
             foreach (var shield in new[] { false, true })
                 foreach (var blades in new[] { false, true }) Clean($"clean run, {(far ? "far" : "mid")}, {(shield ? "shield" : "sword")} + {(blades ? "blades" : "staff")}", new(far, shield, blades));
+
+        for (var i = 0; i < 400; i++) { var r = Fight.Lucky(new(i)).Report(); if (r.Mistakes.Count > 0 || i == 399) { check($"P2 clean run, everything random, up to number {i}", r.Mistakes.Count == 0, r); break; } }
 
         // Phase 5 has a shield clone too.
         var late = new Pull { Territory = 1122, Me = 4 };
@@ -136,6 +182,8 @@ static class Phase2Tests
         f = new() { Marked = [3, 5] }; f.Dead = [(157, 1)]; var swap = f.Report(); check("P2 nobody swapped: on the southern pair", swap.Mistakes is [{ Kind: "p2-swap", Who: [5, 6] }] && !swap.MyFault, swap);
         f = new() { Marked = [3, 5] }; Go(5, 1); One("only one of the pair swapped", f, "p2-swap", [6], "further from the eye");
         f = new(); Go(4, 0); f.Dead = [(157, 4)]; swap = f.Report(); check("P2 wrong stack without a swap", swap.MyFault && swap.Cause is { Kind: "p2-stack-side", Who: [4] } && swap.Advice.Contains("OPPOSITE") && swap.Mistakes.Count == 1, swap);
+        f = new(); Go(4, 2); f.Dead = [(145.5, 7), (145.5, 8)]; swap = f.Report(); check("P2 mid, stacks left and right with two dead", swap.Mistakes.Any(m => m is { Kind: "p2-stack-side", Who: [4] }) && swap.Mistakes.All(m => m.Kind != "glitch"), swap);
+        f = new(true); f.Stack[4] = Mid + new Vector2(0, 18.5f); f.Dead = [(145.5, 7), (145.5, 8)]; swap = f.Report(); check("P2 far, opposite of Omega-M is never right", swap.Mistakes is [{ Kind: "p2-stack-side", Who: [4] }], swap);
         f = new(true) { Marked = [4, 6] }; (f.Stack[3], f.Stack[4]) = (f.Stack[4], f.Stack[3]); Clean("far, the right side is upside down, so the second pair swaps", f);
         f = new(true) { Marked = [4, 6] }; One("far, nobody swapped", f, "p2-swap", [3, 4]);
         f = new() { Marked = [3, 5] }; (f.Spread[5], f.Spread[7]) = (f.Spread[7], f.Spread[5]); swap = f.Report(); check("P2 rows already mixed up: nobody is told to have swapped", swap.Mistakes.All(m => !m.Kind.StartsWith("p2-")), swap);
@@ -151,9 +199,14 @@ static class Phase2Tests
         f = new() { South = 6 }; f.Lane[6] = new(104.8f, 118.4f); f.Dead = [(180, 2)]; f.Pile.Add(2); cone = f.Report(); check("P2 tether, tank dead: nobody", cone.Mistakes.Any(m => m is { Kind: "p2-tether-dead", Who: [] }) && cone.Mistakes.All(m => m.Kind != "p2-tether"), cone);
         f = new() { South = 6 }; f.Lane[6] = f.Lane[2]; cone = f.Report(); check("P2 two on one line: silent", cone.Mistakes.All(m => m.Kind != "p2-tether"), cone);
         f = new() { South = 6, Tethers = true }; f.Lane[6] = f.Lane[2]; cone = f.Report(); check("P2 two on one line, but the tether was recorded", cone.Mistakes.Any(m => m is { Kind: "p2-tether", Who: [2] }), cone);
+        f = new() { South = 4 }; f.Lane[4] = new(102.7f, 96.5f); f.Lane[2] = new(98.3f, 91.6f); f.Moving = new(f.Lane) { [2] = new(97.9f, 92) }; cone = f.Report();
+        check("P2 tank ran into the line of the tether too late: still not taken", cone.Mistakes.FirstOrDefault(m => m.Kind == "p2-tether") is { Who: [2] } && cone.Mistakes.First(m => m.Kind.StartsWith("p2-") && m.Kind != "p2-arrow").Kind == "p2-tether", cone);
+        f = new() { South = 1 }; f.Lane[2] = new(101, 100); cone = f.Report(); check("P2 one tank had both tethers", cone.Mistakes.Any(m => m is { Kind: "p2-tether", Who: [2] } && m.Text.Contains("both")) && cone.Mistakes.All(m => m.Kind != "p2-cone-stood"), cone);
+        f = new(); f.Lane[1] = new(112.7f, 90.7f); cone = f.Report(); check("P2 tank went too far around", cone.Mistakes.Any(m => m is { Kind: "p2-cone-tank", Who: [1] } && m.Tip.Contains("too far")), cone);
         f = new(); f.Lane[4] = new(100, 104); One("in the arrow", f, "p2-arrow", [4], "hitbox", Sureness.Sure);
         f = new() { Bashed = 5, Pile = [.. All.Except([5u])] }; f.Bait[5] = new(107, 100); f.Bait[1] = f.Bait[2] = Mid; One("a melee pulled the shield", f, "p2-bash", [5], "exact middle");
         f = new() { Bashed = 5, Pile = [.. All] }; f.Bait[5] = new(101, 100); f.Bait[1] = f.Bait[2] = new(94, 100); var bash = f.Report(); check("P2 tanks behind the group", bash.Mistakes.Any(m => m is { Kind: "p2-bash", Who: [1, 2] }), bash);
+        f = new() { Bashed = 5, Dead = [(200, 2)], Pile = [.. All.Except([5u, 2u])] }; f.Bait[5] = new(105, 100); bash = f.Report(); check("P2 only one tank alive for the shield: nobody", bash.Mistakes is [{ Kind: "p2-bash-dead", Who: [] }], bash);
         f = new(); f.Bait[1] = new(103, 99); bash = f.Report(); check("P2 bait too close to the group", bash.Mistakes.Any(m => m is { Kind: "p2-bash-near", Who: [1] }), bash);
         f = new() { Pile = [.. All] }; One("tank took the shield and the stack", f, "p2-ruin", [1], "10y away", Sureness.Sure);
         f = new(); f.Pile.Remove(2); One("other tank missing from the last stack", f, "p2-pile", [2], "exact middle");

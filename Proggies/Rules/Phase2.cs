@@ -134,7 +134,7 @@ public sealed partial class PullAnalyzer
         var apart = pairs.Where(p => fires[0].Positions.ContainsKey(p.A) && fires[0].Positions.ContainsKey(p.B)).Select(p => Vector2.Distance(fires[0].Positions[p.A], fires[0].Positions[p.B])).Order().ToList();
         var far = pull.FarGlitch ?? (apart.Count > 0 && apart[apart.Count / 2] > 31);
         SymbolTethers(fires, pairs, far, false);
-        foreach (var e in fires.Where(e => e.Hits.Length > 1 && Struck(e).Length > 1)) TooClose(e, far);
+        foreach (var e in fires.Where(e => Struck(e).Length > 1).DistinctBy(e => string.Join(' ', Struck(e).Order()))) TooClose(e, far);
         var stacks = Landed(Spotlight).Where(e => e.T > fires[0].T && e.T < fires[0].T + 16).ToList();
         if (stacks.Count == 0) return;
         SymbolTethers(stacks, pairs, far, true, WrongStack(fires[0], stacks, pairs, far));
@@ -200,9 +200,14 @@ public sealed partial class PullAnalyzer
         var at = stacks[0].Positions;
         var marked = stacks.Select(e => e.MainTarget).Distinct().ToArray();
         if (players.Count != 8 || pairs.Count != 4 || marked.Length != 2 || Eye(fire.T) is not { } eye || Gaps(stacks[0].T) is not { } gaps) return explained;
-        if (players.Keys.Any(p => !Alive(p, stacks[0].T) || !at.ContainsKey(p) || !fire.Positions.ContainsKey(p)) || marked.Any(p => !players.ContainsKey(p))) return explained;
-        var seen = players.Keys.ToDictionary(p => p, p => FromEye(fire.Positions[p], eye));
-        uint Partner(uint id) => pairs.Select(p => p.A == id ? p.B : p.B == id ? p.A : 0).First(p => p != 0);
+        bool There(uint id) => Alive(id, fire.T) && Alive(id, stacks[0].T) && at.ContainsKey(id) && fire.Positions.ContainsKey(id);
+        // With somebody dead, only pairs that are still complete and have a broken tether say anything.
+        var full = players.Keys.All(There);
+        if (!full) pairs = pairs.Where(p => There(p.A) && There(p.B) && (Vector2.Distance(at[p.A], at[p.B]) is var d && (far ? d < 34 : d is < 19 or > 27))).ToList();
+        if (pairs.Count == 0 || marked.Any(p => !players.ContainsKey(p) || !Alive(p, fire.T) || !fire.Positions.ContainsKey(p))) return explained;
+        var seen = players.Keys.Where(fire.Positions.ContainsKey).ToDictionary(p => p, p => FromEye(fire.Positions[p], eye));
+        var all = pairs; // the tethers of a dead player are not in here
+        uint Partner(uint id) => all.Select(p => p.A == id ? p.B : p.B == id ? p.A : 0).FirstOrDefault(p => p != 0);
         // Somebody already stood on the wrong side or in the wrong row, so nobody could know who had to swap.
         if (pairs.Any(p => seen[p.A].Right * seen[p.B].Right > 0 || Math.Abs(far ? seen[p.A].Ahead + seen[p.B].Ahead : seen[p.A].Ahead - seen[p.B].Ahead) > 7)) return explained;
 
@@ -217,8 +222,8 @@ public sealed partial class PullAnalyzer
         int Went(uint id) => Enumerable.Range(0, 3).MinBy(i => Vector2.Distance(at[id], gaps[i]));
         int Goal(uint id) => Left(id) ? 0 : far ? 2 : 1;
         // Another way to split the pairs works just as well.
-        if (Went(marked[0]) != Went(marked[1]) && pairs.All(p => Went(p.A) != Went(p.B)) && stacks.All(e => e.Hits.Length == 4)) return explained;
-        var wrong = players.Keys.Where(p => Vector2.Distance(at[p], Center) > 10 && Went(p) != Goal(p)).ToArray();
+        if (full && Went(marked[0]) != Went(marked[1]) && pairs.All(p => Went(p.A) != Went(p.B)) && stacks.All(e => e.Hits.Length == 4)) return explained;
+        var wrong = pairs.SelectMany(p => new[] { p.A, p.B }).Where(p => Vector2.Distance(at[p], Center) > 10 && Went(p) != Goal(p)).ToArray();
         if (wrong.Length is 0 or > 3) return explained;
 
         string Where(uint id) => Left(id) ? "LEFT" : far ? "RIGHT" : "OPPOSITE of it";
@@ -269,27 +274,44 @@ public sealed partial class PullAnalyzer
         var held = new Dictionary<PullEffect, uint>();
         foreach (var e in cones)
         {
-            if (Tethered(e) is { } known) { held[e] = known; continue; }
-            var aimed = e.Positions.Where(p => players.ContainsKey(p.Key) && Alive(p.Key, e.T)).Select(p => (p.Key, Off: Math.Abs(Degrees(Facing(e.Source, p.Value) - e.Angle!.Value)))).Where(x => x.Off < 6).OrderBy(x => x.Off).ToList();
+            // The cone points at where the holder stood 0.12 seconds before the hit, so with that place it fits them to the degree.
+            List<(uint Id, float Off)> Aimed(Dictionary<uint, Vector2> at, float max) => [.. at.Where(p => players.ContainsKey(p.Key) && Alive(p.Key, e.T)).Select(p => (p.Key, Math.Abs(Degrees(Facing(e.Source, p.Value) - e.Angle!.Value)))).Where(x => x.Item2 < max).OrderBy(x => x.Item2)];
+            var locked = PlacesAt(e.T - 0.12);
+            var aimed = Aimed(locked ?? e.Positions, locked == null ? 6 : 3);
             // With two on one line it is unclear who had it.
-            if (aimed.Count == 1 || aimed.Count > 1 && aimed[1].Off - aimed[0].Off > 2) held[e] = aimed[0].Key;
+            uint? fits = aimed.Count == 1 || aimed.Count > 1 && aimed[1].Off - aimed[0].Off > (locked == null ? 2 : 1) ? aimed[0].Id : null;
+            // The tethers are only recorded a few times per second, somebody can take one after that.
+            if (Tethered(e) is { } known) held[e] = fits is { } taken && aimed.All(x => x.Id != known) ? taken : known;
+            else if (fits is { } one) held[e] = one;
         }
         var idle = players.Keys.Where(p => Role(p) == 'T' && !held.ContainsValue(p)).ToList();
         var pointed = new List<uint>();
+        var tips = new HashSet<string>();
+        if (cones.Count == 2 && held.Count == 2 && held.Values.Distinct().Count() == 1 && held.Values.First() is var greedy && Role(greedy) == 'T' && idle.Where(p => Alive(p, cones[0].T)).ToArray() is { Length: > 0 } without)
+            Add(cones[0].T, Sureness.Likely, without, "p2-tether", $"{Who(greedy)} had both orange tethers at the tank cones, {Names(without)} did not take one", $"{Nicks(without)} didn't take an orange tether, {Nick(greedy)} had both", "take one of the two tethers right after the arrow is baited");
         foreach (var (e, holder) in held)
         {
             var hurt = Struck(e).Where(p => p != holder).ToList();
             if (Role(holder) != 'T' && held.Count == cones.Count && cones.Count == 2)
             {
                 var late = idle.Where(p => Alive(p, e.T)).ToArray();
-                if (late.Length > 0) Add(e.T, Sureness.Likely, late, "p2-tether", $"{Who(holder)} still had an orange tether at the tank cones, {Names(late)} did not take it", $"{Nicks(late)} didn't take {Own(holder)} orange tether", "take the tether right after the arrow is baited");
+                if (late.Length > 0) Add(cones[0].T, Sureness.Likely, late, "p2-tether", $"{Who(holder)} still had an orange tether at the tank cones, {Names(late)} did not take it", $"{Nicks(late)} didn't take {Own(holder)} orange tether", "take the tether right after the arrow is baited");
                 else if (idle.Count > 0) Add(e.T, Sureness.Sure, [], "p2-tether-dead", $"{Who(holder)} had an orange tether, because {Names(idle)} {Was(idle[0])} dead", $"no tank for {Own(holder)} orange tether, {Nicks(idle)} {Was(idle[0])} dead", "");
             }
-            else if (Role(holder) == 'T' && hurt.Count > 0 && Degrees(e.Angle!.Value - Facing(e.Source, Center)) < 45) pointed.Add(holder);
+            else if (Role(holder) == 'T' && hurt.Count > 0 && Degrees(e.Angle!.Value - Facing(e.Source, Center)) is < 45 and var turned)
+            {
+                pointed.Add(holder);
+                var place = e.Positions.GetValueOrDefault(holder, Center);
+                var away = Vector2.Distance(place, e.Source);
+                tips.Add(turned < 0 ? "turn the other way: take the tether clockwise along the wall, until the clone is about 11y behind you"
+                    : Vector2.Distance(place, Center) > 15 && away > 20 ? $"right way, but too far: you were {away:0}y from the clone, stop on the wall about 11y clockwise of it"
+                    : "take the tether clockwise along the wall, until the clone is about 11y behind you");
+            }
         }
         if (pointed.Count > 0)
-            Add(cones[0].T, Sureness.Likely, [.. pointed.Distinct()], "p2-cone-tank", $"{Names(pointed.Distinct())} did not turn the tank cone away from the group", $"{Nicks(pointed.Distinct())} pointed the tank cone at the group", "take the tether clockwise along the wall, until the clone is about 11y behind you");
+            Add(cones[0].T, Sureness.Likely, [.. pointed.Distinct()], "p2-cone-tank", $"{Names(pointed.Distinct())} did not turn the tank cone away from the group", $"{Nicks(pointed.Distinct())} pointed the tank cone at the group", tips.Count == 1 ? tips.First() : "take the tether clockwise along the wall, until the clone is about 11y behind you");
         if (pointed.Count > 0 || held.Count != cones.Count || held.Values.Any(p => Role(p) != 'T')) return;
+        if (held.Values.Distinct().Count() < held.Count) return;
         // Both cones were fine, so whoever is in one stood wrong.
         var stood = cones.SelectMany(e => Struck(e).Where(p => p != held[e] && e.Positions.ContainsKey(p))).Distinct().ToArray();
         if (stood.Length > 0) Add(cones[0].T, Sureness.Likely, stood, "p2-cone-stood", $"{Names(stood)} stood in a tank cone", $"{Nicks(stood)} stood in a tank cone", stood.All(p => Role(p) == 'T') ? "go clockwise along the wall, so you are opposite of the other tank" : "step into Omega-M's hitbox in the middle, only that lane is safe");
@@ -300,8 +322,18 @@ public sealed partial class PullAnalyzer
     {
         foreach (var t in pull.Track.Where(t => t.T <= cone.T - 0.1 && t.T > cone.T - 1.5).Reverse())
             foreach (var x in t.Tethers?.Where(x => x.Id == TankTether) ?? [])
-                if (players.ContainsKey(x.To) && t.Foes?.GetValueOrDefault(x.From) is { } foe && Vector2.Distance(new(foe.X, foe.Z), cone.Source) < 2) return x.To;
+                foreach (var (clone, holder) in new[] { (x.From, x.To), (x.To, x.From) })
+                    if (players.ContainsKey(holder) && t.Foes?.GetValueOrDefault(clone) is { } foe && Vector2.Distance(new(foe.X, foe.Z), cone.Source) < 2) return holder;
         return null;
+    }
+
+    /// <summary>Where everybody was at a time between two recorded moments, or null when there are none close enough.</summary>
+    private Dictionary<uint, Vector2>? PlacesAt(double time)
+    {
+        var (before, after) = (pull.Track.LastOrDefault(t => t.T <= time), pull.Track.FirstOrDefault(t => t.T > time));
+        if (before == null || after == null || after.T - before.T > 1) return null;
+        var share = (float)((time - before.T) / (after.T - before.T));
+        return before.At.Where(p => after.At.ContainsKey(p.Key)).ToDictionary(p => p.Key, p => Vector2.Lerp(p.Value, after.At[p.Key], share));
     }
 
     private void ArrowHits()
@@ -327,7 +359,8 @@ public sealed partial class PullAnalyzer
         {
             float Gap(uint id) => Vector2.Distance(bash.Positions[id], bash.Source);
             var late = tanks.Where(p => Gap(p) > Gap(target)).ToArray();
-            if (tanks.Count == 0) Add(bash.T, Sureness.Sure, [], "p2-bash-dead", $"no tank was alive to bait Beyond Defense, so it hit {Who(target)}", $"Beyond Defense hit {Nick(target)}, no tank alive", "");
+            // It takes one of the two closest, so a single tank can't keep it off the others.
+            if (tanks.Count < 2) Add(bash.T, Sureness.Sure, [], "p2-bash-dead", $"{(tanks.Count == 0 ? "no tank was" : "only one tank was")} alive to bait Beyond Defense, so it hit {Who(target)}", $"Beyond Defense hit {Nick(target)}, {(tanks.Count == 0 ? "no tank" : "only one tank")} alive", "");
             else if (Vector2.Distance(spot, Center) > 4) Add(bash.T, Sureness.Likely, [target], "p2-bash", $"{Who(target)} stood {Vector2.Distance(spot, Center):0}y out of the middle and was one of the two closest to the shield clone, so Beyond Defense hit {(target == pull.Me ? "you" : "them")}", $"{Nick(target)} pulled Beyond Defense", "stack in the exact middle, only the tanks go towards the shield clone");
             else if (late.Length > 0) Add(bash.T, Sureness.Likely, late, "p2-bash", $"{Names(late)} stood farther from the shield clone than {Who(target)}, so Beyond Defense hit {Who(target)}", $"{Nicks(late)} didn't bait Beyond Defense", "stand about 7y from the middle, towards the shield clone");
         }
@@ -364,6 +397,8 @@ public sealed partial class PullAnalyzer
         // Spots of the strat, as distance from the middle; for mid at the spread from the line between the middle and the eye.
         var goal = far ? 18.5f : stack ? 16.5f : 11.5f;
         var eye = Eye(t);
+        var gaps = stack ? Gaps(t) : null;
+        int Gap(Vector2 p) => gaps == null || Vector2.Distance(p, Center) < 10 ? -1 : Enumerable.Range(0, 3).MinBy(i => Vector2.Distance(p, gaps[i]));
         foreach (var (a, b) in pairs)
         {
             if (!Alive(a, t) || !Alive(b, t) || !at.TryGetValue(a, out var pa) || !at.TryGetValue(b, out var pb)) continue;
@@ -383,6 +418,12 @@ public sealed partial class PullAnalyzer
             {
                 if (explained?.Contains(a) == true) continue;
                 if (distance < 10) { Both("you two stood in the same stack, one of you had to swap"); continue; }
+                // Left and right are too far apart for mid, everything else too close for far.
+                if (Gap(pa) is >= 0 and var one && Gap(pb) is >= 0 and var two && (far ? one + two != 2 : one != two && one + two == 2))
+                {
+                    Both(far ? "far: one of you goes left, the other right of the Omega-M between two others" : "mid: one of you goes left of the Omega-M between two others, the other opposite of it");
+                    continue;
+                }
             }
             else if (!far && eye is { } e)
             {
