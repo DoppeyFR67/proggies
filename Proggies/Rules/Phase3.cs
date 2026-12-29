@@ -120,7 +120,7 @@ public sealed partial class PullAnalyzer
             if (Astray(owner, e)) { if (told.Add(owner)) Wrong(owner, e, "nobody shared the stack"); }
             else if (Astray(mate, e)) { if (told.Add(mate)) Wrong(mate, e, $"{Who(owner)} took the stack alone"); }
             else if (told.Add(mate))
-                Add(e.T, sure, [mate], "p3-sniper-stack", $"{Who(mate)} {Was(mate)} {Vector2.Distance(e.Positions[owner], e.Positions[mate]):0}y away from {Whose(owner)} stack, it reaches 6y", $"{Nick(mate)} missed {Own(owner)} stack", $"no debuff means stack: stay on top of {Nick(owner)}");
+                Add(e.T, sure, [mate], "p3-sniper-stack", $"{Who(mate)} {Was(mate)} {Vector2.Distance(e.Positions[owner], e.Positions[mate]):0}y away from {Whose(owner)} stack, it reaches 6y", $"{Nick(mate)} missed {Own(owner)} stack", "no debuff means stack: stay right next to the stack player on your side");
         }
     }
 
@@ -213,6 +213,9 @@ public sealed partial class PullAnalyzer
                 else Add(at, Sureness.Sure, [], "p3-tower-dead", $"a {(red ? "red" : "blue")} tower was empty because {Who(p)} {Was(p)} already dead", $"empty {(red ? "red" : "blue")} tower, {Nick(p)} {Was(p)} dead", "");
     }
 
+    /// <summary>Already known to be in the wrong place for the towers of this set, so whatever else hit or missed them follows from that.</summary>
+    private bool P3Lost(uint p, double at) => mistakes.Any(m => m.T == at && m.Kind.StartsWith("p3-tower-") && m.Who.Contains(p));
+
     private void P3Defams(double at, List<PullEffect> hits, int set, List<uint> defams, List<uint> stacks, List<uint> greens)
     {
         var told = new HashSet<uint>();
@@ -223,11 +226,11 @@ public sealed partial class PullAnalyzer
         foreach (var e in hits)
         {
             var holder = P3Holder(e);
-            if (holder == 0 || !e.Positions.TryGetValue(holder, out var spot)) continue;
+            if (holder == 0 || P3Lost(holder, at) || !e.Positions.TryGetValue(holder, out var spot)) continue;
             // One green tether belongs in it, except in the last set. With both in it the other defam has none.
             var inside = P3Hits(e).Where(p => p != holder && Alive(p, at)).ToList();
             var taken = set == 3 ? [] : inside.Where(p => greens.Contains(p) && hits.Where(o => o.Hits.Any(h => h.Id == p)).MinBy(o => Vector2.Distance(o.Positions.GetValueOrDefault(P3Holder(o), Center), o.Positions.GetValueOrDefault(p, Center))) == e).ToList();
-            var extra = inside.Except(taken).ToList();
+            var extra = inside.Except(taken).Where(p => !P3Lost(p, at)).ToList();
             var far = Vector2.Distance(spot, Center);
             if (extra.Count > 0 && defams.Contains(holder) && far < 12.5f) TooFarIn(holder, far, Names(extra), Nicks(extra));
             else foreach (var p in extra.Where(e.Positions.ContainsKey))
@@ -239,7 +242,7 @@ public sealed partial class PullAnalyzer
                         stacks.Contains(p) ? "take your tower on its inner edge, facing the other stack tower" : defams.Contains(p) ? "stay at max melee in your own tower" : greens.Contains(p) && set < 3 ? "green tether: stand outside the hitbox, away from the other defam" : "stand on the far side, between the two stack towers");
             }
         }
-        if (set == 3 || hits.Count < 2 || greens.Any(p => !Alive(p, at)) || defams.Any(p => !Alive(p, at))) return;
+        if (set == 3 || hits.Count < 2 || greens.Any(p => !Alive(p, at)) || defams.Any(p => !Alive(p, at) || P3Lost(p, at))) return;
         var both = hits.FirstOrDefault(e => greens.All(p => e.Hits.Any(h => h.Id == p)));
         var none = greens.Where(p => !hits.Any(e => e.Hits.Any(h => h.Id == p))).ToList();
         if (both != null && hits.Any(e => !greens.Any(p => e.Hits.Any(h => h.Id == p))))
@@ -255,11 +258,11 @@ public sealed partial class PullAnalyzer
         foreach (var e in hits)
         {
             var holder = P3Holder(e);
-            var extra = P3Hits(e).Where(p => p != holder && !needed.Contains(p) && Alive(p, at)).ToList();
-            if (holder == 0 || extra.Count == 0) continue;
+            var extra = P3Hits(e).Where(p => p != holder && !needed.Contains(p) && Alive(p, at) && !P3Lost(p, at)).ToList();
+            if (holder == 0 || P3Lost(holder, at) || extra.Count == 0) continue;
             Add(at, Sureness.Likely, [.. extra], "p3-stack-extra", $"{Names(extra)} stood in {Whose(holder)} stack without a job there", $"{Nicks(extra)} stood in {Own(holder)} stack", stacks.Contains(extra[0]) ? "one stack per tower, stay in your own" : "stay 5y away from the stacks");
         }
-        if (hits.Count < 2 || stacks.Any(p => !Alive(p, at))) return;
+        if (hits.Count < 2 || stacks.Any(p => !Alive(p, at) || P3Lost(p, at))) return;
         foreach (var pair in set == 3 ? new[] { blues, greens } : [blues])
         {
             if (pair.Any(p => !Alive(p, at))) continue;

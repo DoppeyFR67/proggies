@@ -57,16 +57,16 @@ static class Phase3Tests
         }
         {
             var s = Hello(); s.At["set1"] = p => (p[2], p[5]) = (p[5], p[2]);
-            var r = s.Report(); check("P3: towers of the wrong colour", r.Mistakes.Count(m => m.Kind == "p3-tower-colour" && m.Sure == Sureness.Sure) == 2, r);
+            var r = s.Report(); check("P3: towers of the wrong colour", r.Mistakes.Count == 2 && r.Mistakes.All(m => m.Kind == "p3-tower-colour" && m.Sure == Sureness.Sure), r);
         }
         {
             var s = Hello(); s.At["set1"] = p => p[6] = P3Pull.Xz(0, 5);
-            var r = s.Report(); check("P3: tower missed", r.Mistakes.Any(m => m.Kind == "p3-tower-missed" && m.Who.SequenceEqual([6u])) && !r.Mistakes.Any(m => m.Kind == "p3-tower-missed" && !m.Who.Contains(6u)), r);
-            s.Dead.Add((6, s.Set(0) - 5)); r = s.Report(); check("P3: a dead player did not miss the tower", !r.Mistakes.Any(m => m.Who.Contains(6u)) && r.Mistakes.Any(m => m.Kind == "p3-tower-dead"), r);
+            var r = s.Report(); check("P3: tower missed", Only(r, Sureness.Sure, "p3-tower-missed", 6), r);
+            s.Dead.Add((6, s.Set(0) - 5)); r = s.Report(); check("P3: a dead player did not miss the tower", r.Faults.Count == 0 && r.Mistakes.Any(m => m.Kind == "p3-tower-dead"), r);
         }
         {
             var s = Hello(); s.At["set1"] = p => p[1] = P3Pull.Xz(11, -9); // both defams right
-            var r = s.Report(); check("P3: both in one tower names both", r.Mistakes.Any(m => m.Kind == "p3-tower-shared" && m.Who.Order().SequenceEqual([1u, 2u])) && r.Faults.All(f => f.Kind != "p3-tower-shared"), r);
+            var r = s.Report(); check("P3: both in one tower names both", Only(r, Sureness.Likely, "p3-tower-shared", 1, 2) && r.Faults.Count == 0, r);
         }
         {
             var s = Hello(); s.At["set1"] = p => p[4] = P3Pull.Xz(0, 15);
