@@ -366,7 +366,7 @@ public sealed partial class PullAnalyzer
         if (tanks.Count != 2 || tanks.Any(p => !ActingP6(p, e.T)) || !DeadlyP6(e.T - 0.5, e.T + 3)) return;
         var used = UsedP6(TankLb, e.T - 12, e.T + 3);
         if (used.Count == 0)
-            Add(e.T, Sureness.Sure, [.. tanks], "p6-tank-lb", $"no tank used LB3 for {what}", $"no tank LB3 for {what}", number < 1 ? "one tank presses LB3 as soon as the cast starts, MT by plan" : "one tank presses LB3 as soon as the cast starts, OT by plan");
+            Add(e.T, Sureness.Sure, [.. tanks], "p6-tank-lb", $"no tank used LB3 for {what}", $"no tank LB3 for {what}", number < 1 ? "the tank with the first LB3 presses it as soon as the cast starts" : "the tank who did not take the first one presses LB3 as soon as the cast starts");
         else if (used.All(u => u.T > e.T))
             Add(e.T, Sureness.Sure, [used[0].Who], "p6-tank-lb-late", $"{Whose(used[0].Who)} LB3 came {used[0].T - e.T:0.0}s after {what} hit", $"{Own(used[0].Who)} tank LB3 was too late for {what}", "press LB3 as soon as the cast starts");
     }
