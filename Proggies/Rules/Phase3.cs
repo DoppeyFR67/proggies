@@ -7,12 +7,12 @@ public sealed partial class PullAnalyzer
 {
     internal static readonly Dictionary<string, string> Phase3Labels = new()
     {
-        ["p3-sniper-spot"] = "P3 transition, wrong spot", ["p3-sniper-stack"] = "P3 transition, missed the stack", ["p3-sniper-close"] = "P3 transition, too close",
+        ["p3-sniper-spot"] = "P3 transition, wrong spot", ["p3-sniper-stack"] = "P3 transition, missed the stack", ["p3-sniper-close"] = "P3 transition, too close", ["p3-sniper-apart"] = "P3 transition, stack too far apart",
         ["p3-fist"] = "P3 fist explosion", ["p3-ring"] = "P3 ring",
         ["p3-tower-wrong"] = "Hello World tower without a rot", ["p3-tower-colour"] = "Hello World tower of the wrong colour", ["p3-tower-missed"] = "Hello World tower missed", ["p3-tower-shared"] = "Hello World, two in one tower",
-        ["p3-defam-hit"] = "hit by a defam", ["p3-defam-in"] = "defam too far in", ["p3-defam-missed"] = "didn't take the defam", ["p3-defam-shared"] = "both green tethers at one defam",
-        ["p3-stack-missed"] = "Hello World stack missed", ["p3-stack-shared"] = "Hello World, both at one stack", ["p3-stack-extra"] = "in a Hello World stack without a job there",
-        ["p3-rot-hit"] = "walked into a rot explosion", ["p3-rot-close"] = "too close when a rot exploded", ["p3-rot-missed"] = "didn't pick up the rot", ["p3-rot-mixed"] = "red and blue rot touched",
+        ["p3-defam-hit"] = "hit by a defam", ["p3-defam-in"] = "defam not at the outer edge", ["p3-defam-close"] = "too close to a defam", ["p3-defam-missed"] = "didn't take the defam", ["p3-defam-shared"] = "both green tethers at one defam",
+        ["p3-stack-missed"] = "Hello World stack missed", ["p3-stack-shared"] = "Hello World, both at one stack", ["p3-stack-out"] = "Hello World stack player out of place", ["p3-stack-apart"] = "Hello World stack too far apart", ["p3-stack-extra"] = "in a Hello World stack without a job there",
+        ["p3-rot-hit"] = "walked into a rot explosion", ["p3-rot-stay"] = "stayed at the tower with the old rot", ["p3-rot-close"] = "too close when a rot exploded", ["p3-rot-missed"] = "didn't pick up the rot", ["p3-rot-kept"] = "left before the rot was handed over", ["p3-rot-unclear"] = "rot not handed over", ["p3-rot-mixed"] = "red and blue rot touched",
         ["p3-tether-late"] = "Hello World tether not broken", ["p3-tether-fast"] = "two tethers broken at once", ["p3-tether-early"] = "tether broken too early",
         ["p3-latent"] = "Hello World debuff ran out", ["p3-critical"] = "no immunity at Critical Error",
         ["p3-monitor-side"] = "monitor pointed the wrong way", ["p3-monitor-spot"] = "wrong monitor spot", ["p3-monitor-close"] = "too close at the monitors", ["p3-monitor-twice"] = "hit twice at the monitors",
@@ -43,7 +43,7 @@ public sealed partial class PullAnalyzer
         Explain("p3-tether", P3Patch, P3PatchLate);
         Explain("p3-critical", P3CriticalError);
         Explain("p3-monitor", P3MonitorHit);
-        nobodysFault.UnionWith(["p3-sniper-close", "p3-tower-shared", "p3-defam-shared", "p3-stack-shared", "p3-rot-close", "p3-rot-mixed", "p3-tether-late", "p3-tether-fast", "p3-latent", "p3-critical", "p3-monitor-close", "p3-monitor-twice"]);
+        nobodysFault.UnionWith(["p3-sniper-close", "p3-sniper-apart", "p3-defam-close", "p3-stack-apart", "p3-rot-unclear", "p3-tower-shared", "p3-defam-shared", "p3-stack-shared", "p3-rot-close", "p3-rot-mixed", "p3-tether-late", "p3-tether-fast", "p3-tether-early", "p3-latent", "p3-critical", "p3-monitor-close", "p3-monitor-twice"]);
         P3Transition();
         P3Hello();
         P3Monitors();
@@ -102,6 +102,15 @@ public sealed partial class PullAnalyzer
         void Wrong(uint p, PullEffect e, string result) => Add(e.T, sure, [p], "p3-sniper-spot", $"{Who(p)} stood {P3Way(P3Angle(e.Positions[p]))} and should have been {P3Way(goal[p])}, so {result}",
             $"{Nick(p)} went {P3Way(P3Angle(e.Positions[p]))}, belonged {P3Way(goal[p])}", $"go to the {P3Way(goal[p])} wall: {(partner.ContainsKey(p) ? "you had the stack" : spreads.Contains(p) ? "you had a spread" : "no debuff, follow your stack")}");
 
+        // Shortly before the shots everybody crosses to where the nearest of the first three fists blew up, 14 degrees further around the wall.
+        var firstFists = pull.Effects.Where(e => e.Action == P3Fist && e.T > end - 4 && e.T < end - 0.5).Select(e => P3Angle(e.Source)).ToList();
+        float Off(uint p, PullEffect e)
+        {
+            double Turn(double from, double to) => (to - from + 540) % 360 - 180;
+            var turns = firstFists.Count == 3 ? [Math.Sign(firstFists.Select(f => Turn(goal[p], f)).MinBy(Math.Abs)) * 14.0] : new[] { -14.0, 14.0 };
+            return turns.Min(t => { var (sin, cos) = Math.SinCos((goal[p] + t) * Math.PI / 180); return Vector2.Distance(e.Positions[p], Center + 17 * new Vector2((float)sin, -(float)cos)); });
+        }
+
         var told = new HashSet<uint>();
         foreach (var e in shots)
         {
@@ -119,8 +128,17 @@ public sealed partial class PullAnalyzer
             if (e.Action != P3Pair || hit.Count > 1 || !partner.TryGetValue(owner, out var mate) || !Alive(mate, e.T) || !e.Positions.ContainsKey(mate)) continue;
             if (Astray(owner, e)) { if (told.Add(owner)) Wrong(owner, e, "nobody shared the stack"); }
             else if (Astray(mate, e)) { if (told.Add(mate)) Wrong(mate, e, $"{Who(owner)} took the stack alone"); }
-            else if (told.Add(mate))
-                Add(e.T, sure, [mate], "p3-sniper-stack", $"{Who(mate)} {Was(mate)} {Vector2.Distance(e.Positions[owner], e.Positions[mate]):0}y away from {Whose(owner)} stack, it reaches 6y", $"{Nick(mate)} missed {Own(owner)} stack", "no debuff means stack: stay right next to the stack player on your side");
+            else
+            {
+                // Both went to the right side. The one farther from the safe spot there is the one who was off.
+                var (mine, theirs, gap) = (Off(owner, e), Off(mate, e), $"{Vector2.Distance(e.Positions[owner], e.Positions[mate]):0}y");
+                if (Math.Abs(mine - theirs) < 2)
+                    Add(e.T, sure, [owner, mate], "p3-sniper-apart", $"{Names([owner, mate])} were {gap} apart, the stack reaches 6y", $"{Nicks([owner, mate])} too far apart for the stack", "stay right next to each other, where the first three fists blew up");
+                else if (theirs > mine)
+                    Add(e.T, sure, [mate], "p3-sniper-stack", $"{Who(mate)} {Was(mate)} {gap} away from {Whose(owner)} stack, it reaches 6y", $"{Nick(mate)} missed {Own(owner)} stack", "no debuff means stack: stay right next to the stack player on your side");
+                else Add(e.T, sure, [owner], "p3-sniper-stack", $"{Who(owner)} had the stack and stood {gap} away from {Who(mate)}, it reaches 6y", $"{Nick(owner)} took the stack away from {Nick(mate)}", "with the stack run to where the first three fists blew up, right next to your partner");
+                told.UnionWith([owner, mate]);
+            }
         }
     }
 
@@ -146,6 +164,10 @@ public sealed partial class PullAnalyzer
             if (P3Hits(e).Where(p => pull.Statuses.Any(s => s.Who == p && s.Id == P3OverflowBug && !s.Gone && s.T >= e.T - 0.3 && s.T < e.T + 1.5)).ToList() is { Count: > 0 } bare)
                 Add(e.T, Sureness.Sure, [.. bare], "p3-critical", $"{Names(bare)} had no defam immunity left at Critical Error", $"{Nicks(bare)} had no defam immunity for Critical Error", "take a defam exactly once: with the green tether, then explode with it");
 
+        foreach (var e in P3Effects(from, from + 115, P3BothRots))
+            if (P3Holder(e) is not 0 and var both && !mistakes.Any(m => m.Kind == "p3-rot-mixed" && Math.Abs(m.T - e.T) < 1))
+                Add(e.T, Sureness.Likely, [both], "p3-rot-mixed", $"{Who(both)} ended up with the red and the blue rot", $"{Nick(both)} got both rots", "never touch somebody with the other colour, red and blue rot kill everyone");
+
         if (P3Pairs(from) is not { } first) return;
         List<uint> Members(int set, P3Job job) => first[((int)job - set + 4) % 4];
         var redDefam = P3DefamIsRed(from, Members(0, P3Job.Defam));
@@ -160,8 +182,8 @@ public sealed partial class PullAnalyzer
             var current = set;
             List<uint> Of(P3Job job) => Members(current, job);
             if (redDefam is { } red) P3Towers(at, towers, red, Of(P3Job.Defam), Of(P3Job.Stack));
-            P3Defams(at, bursts.Where(e => e.Action == P3Defam).ToList(), set, Of(P3Job.Defam), Of(P3Job.Stack), Of(P3Job.Green));
-            P3Stacks(at, bursts.Where(e => e.Action == P3Stack).ToList(), set, Of);
+            P3Defams(at, bursts.Where(e => e.Action == P3Defam).ToList(), set, Of, redDefam is { } colour ? P3North(at, colour) : null);
+            P3Stacks(at, bursts.Where(e => e.Action == P3Stack).ToList(), set, Of, redDefam is { } known ? P3North(at, known) : null);
             P3Rots(from, at, set, towers, Of, redDefam);
             P3Tethers(at, set, Of(P3Job.Green), Of(P3Job.Blue));
         }
@@ -181,6 +203,27 @@ public sealed partial class PullAnalyzer
             pairs[(int)P3Job.Green - green].Add(p);
         }
         return pairs.All(p => p.Count == 2) ? pairs : null;
+    }
+
+    /// <summary>Unit vector to the middle of the two defam towers of a set. Null when the towers are not on record.</summary>
+    private Vector2? P3North(double at, bool redDefam)
+    {
+        List<Vector2> Of(uint action) => pull.Effects.Where(e => e.Action == action && Math.Abs(e.T - at) < 1).Select(e => e.Source)
+            .Concat(pull.Casts.Where(c => c.Action == action && c.At != null && c.T > at - 12 && c.T < at - 8).Select(c => c.At!.Value)).Where(p => Vector2.Distance(p, Center) is > 8 and < 20).ToList();
+        Vector2 Way(List<Vector2> places) => Vector2.Normalize(places.Aggregate(Vector2.Zero, (sum, p) => sum + p - Center));
+        var (defam, stack) = (Of(redDefam ? P3RedTower : P3BlueTower), Of(redDefam ? P3BlueTower : P3RedTower));
+        if (defam.Any(p => defam.Any(q => Vector2.Distance(p, q) > 12))) return Way(defam);
+        return stack.Any(p => stack.Any(q => Vector2.Distance(p, q) > 12)) ? -Way(stack) : null;
+    }
+
+    /// <summary>How many yalms somebody stood outside the area of their job when the towers went off. Null when the towers are not on record.</summary>
+    private float? P3Off(Vector2 at, P3Job job, int set, Vector2? north)
+    {
+        if (north is not { } n) return null;
+        var place = at - Center;
+        var (side, up) = (Math.Abs(place.X * n.Y - place.Y * n.X), Vector2.Dot(place, n));
+        var spot = job switch { P3Job.Defam => new(11.4f, 10), P3Job.Stack => new(5.2f, -11.5f), P3Job.Green when set < 3 => new(13.5f, 3.8f), _ => new Vector2(2.4f, -10.3f) };
+        return Math.Max(0, Vector2.Distance(new(side, up), spot) - 2.5f);
     }
 
     private bool? P3DefamIsRed(double from, List<uint> defams)
@@ -216,8 +259,10 @@ public sealed partial class PullAnalyzer
     /// <summary>Already known to be in the wrong place for the towers of this set, so whatever else hit or missed them follows from that.</summary>
     private bool P3Lost(uint p, double at) => mistakes.Any(m => m.T == at && m.Kind.StartsWith("p3-tower-") && m.Who.Contains(p));
 
-    private void P3Defams(double at, List<PullEffect> hits, int set, List<uint> defams, List<uint> stacks, List<uint> greens)
+    private void P3Defams(double at, List<PullEffect> hits, int set, Func<P3Job, List<uint>> of, Vector2? north)
     {
+        var (defams, stacks, greens) = (of(P3Job.Defam), of(P3Job.Stack), of(P3Job.Green));
+        P3Job JobOf(uint p) => Enum.GetValues<P3Job>().FirstOrDefault(j => of(j).Contains(p));
         var told = new HashSet<uint>();
         void TooFarIn(uint p, float far, string names, string nicks)
         {
@@ -232,11 +277,19 @@ public sealed partial class PullAnalyzer
             var taken = set == 3 ? [] : inside.Where(p => greens.Contains(p) && hits.Where(o => o.Hits.Any(h => h.Id == p)).MinBy(o => Vector2.Distance(o.Positions.GetValueOrDefault(P3Holder(o), Center), o.Positions.GetValueOrDefault(p, Center))) == e).ToList();
             var extra = inside.Except(taken).Where(p => !P3Lost(p, at)).ToList();
             var far = Vector2.Distance(spot, Center);
-            if (extra.Count > 0 && defams.Contains(holder) && far < 12.5f) TooFarIn(holder, far, Names(extra), Nicks(extra));
-            else foreach (var p in extra.Where(e.Positions.ContainsKey))
+            foreach (var p in extra.Where(e.Positions.ContainsKey))
             {
                 var mine = Vector2.Distance(e.Positions[p], Center);
-                if (defams.Contains(p) && mine < 12.5f) TooFarIn(p, mine, Who(holder), Nick(holder));
+                // Whoever was farther from their own place caused it.
+                var lead = defams.Contains(holder) ? P3Off(spot, P3Job.Defam, set, north) - P3Off(e.Positions[p], JobOf(p), set, north) : null;
+                if (defams.Contains(p) && mine < 12.5f && far >= 12.5f) TooFarIn(p, mine, Who(holder), Nick(holder));
+                else if (defams.Contains(holder) && far < 12.5f && lead is null or > 1)
+                {
+                    var blamed = extra.Where(q => !defams.Contains(q) || Vector2.Distance(e.Positions.GetValueOrDefault(q, Center), Center) >= 12.5f).ToList();
+                    TooFarIn(holder, far, Names(blamed), Nicks(blamed));
+                }
+                else if (lead > 1) { if (told.Add(holder)) Add(at, Sureness.Likely, [holder], "p3-defam-in", $"{Whose(holder)} defam was {P3Off(spot, P3Job.Defam, set, north):0}y off its place and hit {Who(p)}", $"{Own(holder)} defam was in the wrong place and hit {Nick(p)}", "with the defam stand at the outer edge of your own tower, away from the other defam"); }
+                else if (lead is >= -1) { if (told.Add(p)) Add(at, Sureness.Likely, [holder, p], "p3-defam-close", $"{Names([holder, p])} were {Vector2.Distance(e.Positions[p], spot):0}y apart, the defam reaches 20y", $"{Nicks([holder, p])} too close for the defam", "defam at max melee at the outer edge of the tower, everybody else on the far side"); }
                 else if (told.Add(p))
                     Add(at, Sureness.Likely, [p], "p3-defam-hit", $"{Who(p)} {Was(p)} {Vector2.Distance(e.Positions[p], spot):0}y from {Whose(holder)} defam, it reaches 20y", $"{Nick(p)} too close to {Own(holder)} defam",
                         stacks.Contains(p) ? "take your tower on its inner edge, facing the other stack tower" : defams.Contains(p) ? "stay at max melee in your own tower" : greens.Contains(p) && set < 3 ? "green tether: stand outside the hitbox, away from the other defam" : "stand on the far side, between the two stack towers");
@@ -251,7 +304,7 @@ public sealed partial class PullAnalyzer
             Add(at, Sureness.Sure, [p], "p3-defam-missed", $"{Who(p)} had the green tether and {Was(p)} not hit by a defam", $"{Nick(p)} didn't take the defam", "with the green tether stand beside a defam tower, outside the hitbox");
     }
 
-    private void P3Stacks(double at, List<PullEffect> hits, int set, Func<P3Job, List<uint>> of)
+    private void P3Stacks(double at, List<PullEffect> hits, int set, Func<P3Job, List<uint>> of, Vector2? north)
     {
         var (stacks, blues, greens) = (of(P3Job.Stack), of(P3Job.Blue), of(P3Job.Green));
         var needed = set == 3 ? blues.Concat(greens).ToList() : blues;
@@ -269,7 +322,20 @@ public sealed partial class PullAnalyzer
             if (hits.Any(e => pair.All(p => e.Hits.Any(h => h.Id == p))) && hits.Any(e => !pair.Any(p => e.Hits.Any(h => h.Id == p))))
                 Add(at, Sureness.Likely, [.. pair], "p3-stack-shared", $"{Names(pair)} both went to the same stack, the other one was short", $"{Nicks(pair)} went to the same stack", "one each: take the stack closer to you");
             foreach (var p in pair.Where(p => !hits.Any(e => e.Hits.Any(h => h.Id == p))))
+            {
+                // The stack player can also have been the one out of place.
+                var alone = hits.Where(e => stacks.Contains(P3Holder(e)) && !pair.Any(q => e.Hits.Any(h => h.Id == q)) && e.Positions.ContainsKey(P3Holder(e)) && e.Positions.ContainsKey(p)).MinBy(e => Vector2.Distance(e.Positions[P3Holder(e)], e.Positions[p]));
+                var lead = alone == null ? null : P3Off(alone.Positions[P3Holder(alone)], P3Job.Stack, set, north) - P3Off(alone.Positions[p], pair == blues ? P3Job.Blue : P3Job.Green, set, north);
+                if (alone != null && lead >= -1)
+                {
+                    var (owner, gap) = (P3Holder(alone), $"{Vector2.Distance(alone.Positions[P3Holder(alone)], alone.Positions[p]):0}y");
+                    if (lead <= 1) Add(at, Sureness.Likely, [owner, p], "p3-stack-apart", $"{Names([owner, p])} were {gap} apart, the stack reaches 5y", $"{Nicks([owner, p])} too far apart for the stack", "meet between the two stack towers, the stack player on the inner edge of the tower");
+                    else if (!mistakes.Any(m => m.T == at && m.Kind == "p3-stack-out" && m.Who.Contains(owner)))
+                        Add(at, Sureness.Likely, [owner], "p3-stack-out", $"{Who(owner)} had the stack and {Was(owner)} {gap} away from {Who(p)}, it reaches 5y", $"{Nick(owner)} took the stack out of reach of {Nick(p)}", "with the stack stand on the inner edge of your tower, facing the other stack tower");
+                    continue;
+                }
                 Add(at, Sureness.Sure, [p], "p3-stack-missed", $"{Who(p)} had the {(pair == blues ? "blue" : "green")} tether and did not share a stack", $"{Nick(p)} missed the Hello World stack", "stand between the two stack towers, within 5y of one of the stack players");
+            }
         }
     }
 
@@ -287,6 +353,14 @@ public sealed partial class PullAnalyzer
             foreach (var p in caught)
             {
                 uint[] both = [owner, p];
+                // Everybody else may be anywhere else by then, but the stack players have to leave the towers.
+                if (places != null && both.Where(q => of(P3Job.Stack).Contains(q) && !Moved(q)).ToList() is [var stayed] && !of(P3Job.Stack).Contains(both.First(q => q != stayed)))
+                {
+                    var other = both.First(q => q != stayed);
+                    if (!mistakes.Any(m => m.Kind == "p3-rot-stay" && m.Who.Contains(stayed) && Math.Abs(m.T - e.T) < 3))
+                        Add(e.T, Sureness.Likely, [stayed], "p3-rot-stay", $"{Who(stayed)} stayed at the tower after the stack, so {Who(other)} {Was(other)} within 5y when {Whose(owner)} {colour} rot exploded", $"{Nick(stayed)} stayed at the tower with the old rot", "after your stack walk out to the side, towards the defam tower next to you, until your rot has exploded");
+                    continue;
+                }
                 if (places == null || Moved(owner) == Moved(p))
                     Add(e.T, Sureness.Likely, both, "p3-rot-close", $"{Names(both)} were within 5y when {Whose(owner)} {colour} rot exploded", $"{Nicks(both)} too close when the rot exploded", "after the towers the stack players walk away, blue tethers go to the wall, defams stay at the marker");
                 else
@@ -295,12 +369,6 @@ public sealed partial class PullAnalyzer
                     Add(e.T, Sureness.Likely, [walker], "p3-rot-hit", $"{Who(walker)} walked up to {Who(still)} before {(walker == owner ? $"{(owner == pull.Me ? "your" : "the")} own {colour} rot" : $"{Whose(owner)} {colour} rot")} exploded", $"{Nick(walker)} walked up to {Nick(still)} during a rot explosion", "keep 5y to everybody until the rots have exploded, 6 to 9 seconds after the towers");
                 }
             }
-        }
-        foreach (var e in P3Effects(at - 12, at + 12, P3BothRots).Where(e => e.T > from))
-        {
-            if (P3Holder(e) == 0 || mistakes.Any(m => m.Kind == "p3-rot-mixed" && Math.Abs(m.T - e.T) < 1)) continue;
-            var who = P3Holder(e);
-            Add(e.T, Sureness.Likely, [who], "p3-rot-mixed", $"{Who(who)} ended up with the red and the blue rot", $"{Nick(who)} got both rots", "never touch somebody with the other colour, red and blue rot kill everyone");
         }
         // The debuff of a tower only goes away in a rot explosion of the same colour, normally the soaker's own.
         foreach (var e in P3Effects(at + 9.5, at + 12, P3RedLeft, P3BlueLeft))
@@ -315,9 +383,40 @@ public sealed partial class PullAnalyzer
             // At least one hand-over must be on record, or else they are not recorded at all.
             if (bare.Count == 0 || !of(P3Job.Defam).Concat(of(P3Job.Stack)).Except(bare).Any(p => pull.Statuses.Any(s => s.Who == p && s.Id is P3RedRotDebuff or P3BlueRotDebuff && !s.Gone && s.T > at - 21 && s.T < at))) continue;
             if (mistakes.Any(m => m.Kind == "p3-rot-missed" && Math.Abs(m.T - e.T) < 1)) continue;
-            Add(e.T, Sureness.Likely, [.. bare], "p3-rot-missed", $"{Names(bare)} did not pick up the {(e.Action == P3RedLeft ? "red" : "blue")} rot after set {set}, so the tower debuff stayed", $"{Nicks(bare)} didn't pick up the {(e.Action == P3RedLeft ? "red" : "blue")} rot",
-                defamColour ? "after your defam run onto the defam player at the marker" : "after your stack run onto the stack player");
+            foreach (var p in bare)
+            {
+                var name = e.Action == P3RedLeft ? "red" : "blue";
+                // The jobs move on by one: who has the blue tether now had the defam before, and the green tether had the stack.
+                var (carrier, fault) = P3HandOver(p, pair.FirstOrDefault(q => q != p), of(defamColour ? P3Job.Blue : P3Job.Green), defamColour, at - 21, e.Action == P3RedLeft ? P3RedTower : P3BlueTower, rot, set, red);
+                if (carrier != 0 && !Alive(carrier, at - 18)) Add(e.T, Sureness.Sure, [], "p3-rot-dead", $"{Who(p)} got no {name} rot after set {set} because {Who(carrier)} {Was(carrier)} dead", $"no {name} rot for {Nick(p)}, {Nick(carrier)} {Was(carrier)} dead", "");
+                else if (fault == p) Add(e.T, Sureness.Likely, [p], "p3-rot-missed", $"{Who(p)} did not pick up the {name} rot after set {set}, so the tower debuff stayed", $"{Nick(p)} didn't pick up the {name} rot", defamColour ? "after your defam run onto the defam player at the marker" : "after your stack run onto the stack player");
+                else if (fault != 0) Add(e.T, Sureness.Likely, [fault], "p3-rot-kept", $"{Who(fault)} left before {Who(p)} could take the {name} rot after set {set}, so the tower debuff stayed", $"{Nick(fault)} left before {Nick(p)} had the {name} rot", defamColour ? "after your defam wait at the marker until somebody took your rot" : "after your stack stand still for 2 seconds until somebody took your rot");
+                else Add(e.T, Sureness.Unsure, carrier == 0 ? [p] : [p, carrier], "p3-rot-unclear", $"{Who(p)} did not get the {name} rot after set {set}, so the tower debuff stayed", $"{Nick(p)} didn't get the {name} rot", defamColour ? "defam and green tether meet at the marker after each set" : "blue tether and stack player touch right after the stack");
+            }
         }
+    }
+
+    /// <summary>Who had the rot that somebody should have taken after a set, and whose fault it was: whoever was not at the place to meet. 0 when unclear.</summary>
+    private (uint Carrier, uint Fault) P3HandOver(uint taker, uint partner, List<uint> carriers, bool defam, double before, uint tower, uint rot, int set, bool redDefam)
+    {
+        var towers = pull.Effects.Where(e => e.Action == tower && Math.Abs(e.T - before) < 3).ToList();
+        if (towers.Count == 0 || !towers[0].Positions.TryGetValue(taker, out var from)) return (0, 0);
+        // One taker for each carrier, so the shorter way for both pairs counts.
+        if (carriers.Count != 2 || !carriers.All(towers[0].Positions.ContainsKey) || !towers[0].Positions.TryGetValue(partner, out var beside)) return (0, 0);
+        float Way(uint mine, uint theirs) => Vector2.Distance(towers[0].Positions[mine], from) + Vector2.Distance(towers[0].Positions[theirs], beside);
+        var carrier = Way(carriers[0], carriers[1]) <= Way(carriers[1], carriers[0]) ? carriers[0] : carriers[1];
+        // A rot that was passed on too early also explodes too early. Then neither of these two did anything wrong now.
+        if (!pull.Statuses.Any(s => s.Who == carrier && s.Id == rot && !s.Gone && s.T < before + 1) || pull.Statuses.Any(s => s.Who == carrier && s.Id == rot && s.Gone && s.T > before - 8 && s.T < before + 3)) return (carrier, 0);
+        var meet = towers[0].Positions[carrier];
+        if (!defam && P3Off(meet, P3Job.Stack, set - 1, P3North(before, redDefam)) > P3Off(from, P3Job.Blue, set - 1, P3North(before, redDefam)) + 1) return (carrier, carrier);
+        if (defam && towers.Select(t => t.Source).MinBy(s => Vector2.Distance(s, meet)) is var middle && Vector2.Distance(middle, Center) > 8) meet = Center + 13 * Vector2.Normalize(middle - Center);
+        var track = pull.Track.Where(t => t.T > before + 1.2 && t.T < before + 4 && t.At.ContainsKey(taker) && t.At.ContainsKey(carrier)).ToList();
+        if (track.Count < 4) return (carrier, 0);
+        // Defams wait at the marker. The stack players may go once the rot is taken, a good second after the stack.
+        var strayed = track.Where(t => t.T < before + (defam ? 2.7 : 2)).Select(t => Vector2.Distance(t.At[carrier], meet)).DefaultIfEmpty(99).Max();
+        var closest = track.Min(t => Vector2.Distance(t.At[taker], meet));
+        if (strayed > 4) return (carrier, closest < 4 ? carrier : 0);
+        return (carrier, closest > strayed + 1 ? taker : 0);
     }
 
     /// <summary>Blue breaks first by moving 9y apart, green a second later by moving closer than 9y. In the last set green goes first.</summary>

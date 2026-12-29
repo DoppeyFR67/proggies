@@ -36,6 +36,10 @@ static class Phase3Tests
             s.Dead.Add((2, 90)); r = s.Report(); check("P3: a dead partner is not blamed", r.Mistakes.Count == 0, r);
         }
         {
+            var s = Slides(); s.At["snipe"] = p => p[8] = P3Pull.Out(45, 10); // the partner is where they belong, H2 with the stack is not
+            var r = s.Report(); check("P3: stack player away from the partner", Only(r, Sureness.Likely, "p3-sniper-stack", 8), r);
+        }
+        {
             var s = Slides(); s.At["fist1"] = p => p[8] = P3Pull.Out(0, 14); s.At["ring6"] = p => p[8] = P3Pull.Out(30, 9); s.Kill(8, 126.6);
             var r = s.Report(); check("P3: fist and ring", r.Mistakes.Any(m => m.Kind == "p3-fist" && m.Who[0] == 8) && r.Mistakes.Any(m => m.Kind == "p3-ring") && r.Headline == "P3 TRANSITION | fist explosion hit YOU" && r.MyFault, r);
         }
@@ -78,16 +82,27 @@ static class Phase3Tests
         {
             var s = Hello(); s.At["rot1"] = p => p[5] = P3Pull.Xz(-7, 13); // R1 stays at the tower, M1 stands there after taking the rot
             s.At["rot1"] += p => p[3] = P3Pull.Xz(-5.2f, 11.5f);
-            var r = s.Report(); check("P3: stack player and blue tether stay together", Only(r, Sureness.Likely, "p3-rot-close", 3, 5), r);
+            var r = s.Report(); check("P3: stack player stays at the tower", Only(r, Sureness.Likely, "p3-rot-stay", 5), r);
         }
         {
             var s = Hello(); s.At["rot1"] = p => p[7] = P3Pull.Xz(-9, -8); // H1 runs back to the defam that explodes
             var r = s.Report(); check("P3: walked into a rot explosion", r.Mistakes.Any(m => m.Kind == "p3-rot-hit" && m.Who.SequenceEqual([7u])) || Only(r, Sureness.Likely, "p3-rot-close", 1, 7), r);
         }
         {
-            var s = Hello(); s.NoRot = (1, 8);
+            var s = Hello(); s.NoRot = (1, 8); s.At["meet1"] = p => p[8] = P3Pull.Xz(2, -11);
             var r = s.Report(); check("P3: rot not picked up", Only(r, Sureness.Likely, "p3-rot-missed", 8) && r.Mistakes[0].Tip.Contains("defam player"), r);
-            s.RotsRecorded = false; r = s.Report(); check("P3: no verdict when hand-overs are not recorded", !r.Mistakes.Any(m => m.Kind == "p3-rot-missed"), r);
+            s.RotsRecorded = false; r = s.Report(); check("P3: no verdict when hand-overs are not recorded", !r.Mistakes.Any(m => m.Kind.StartsWith("p3-rot")), r);
+            s = Hello(); s.NoRot = (1, 8); s.At["meet1"] = p => p[2] = P3Pull.Xz(14, 0); // OT with the defam does not wait at the marker
+            r = s.Report(); check("P3: defam player left with the rot", Only(r, Sureness.Likely, "p3-rot-kept", 2), r);
+            s = Hello(); s.NoRot = (1, 8); r = s.Report(); check("P3: both met and still no rot, only a maybe", r.Mistakes.Count == 1 && r.Mistakes[0].Sure == Sureness.Unsure, r);
+        }
+        {
+            var s = Hello(); s.At["set1"] = p => p[5] = P3Pull.Xz(-9.5f, 14.5f); // R1 at the outer edge, M1 in the right place gets nothing
+            var r = s.Report(); check("P3: stack player out of reach", Only(r, Sureness.Likely, "p3-stack-out", 5), r);
+        }
+        {
+            var s = Hello(); s.At["set1"] = p => p[1] = P3Pull.Xz(-6.5f, -12.5f); // far enough out, but on the side of the other tower
+            var r = s.Report(); check("P3: defam on the wrong side of the tower", r.Mistakes.Count > 0 && r.Mistakes.All(m => m.Who.Contains(1u)), r);
         }
         {
             var s = Hello(); s.Unbroken = (0, false);
@@ -233,6 +248,8 @@ class P3Pull
         }
         foreach (var p in Of(0, 0)) Give(pull, Hello + 5, p, Red ? 3438u : 3439u, 3);
         foreach (var p in Of(0, 2)) Give(pull, Hello + 5, p, Red ? 3439u : 3438u, 3);
+        foreach (var p in Of(0, 0)) Give(pull, Hello + 8, p, defamRot, 27);
+        foreach (var p in Of(0, 2)) Give(pull, Hello + 8, p, stackRot, 27);
         for (var set = 0; set < 4; set++)
         {
             var t = Set(set);
@@ -282,6 +299,15 @@ class P3Pull
                 foreach (var p in pair) { Give(pull, t - 1.15, p, debuff, 10); pull.Statuses.Add(new(t + broke, p, debuff, 0, 0, true)); }
                 for (var i = 0; i < 2; i++) Hit(pull, t + broke, late ? 32505u : 31587u, at[pair[i]], 100, at);
             }
+            // The pairs meet to hand over the rots.
+            var meet = new Dictionary<uint, Vector2>(at);
+            for (var i = 0; i < 2 && !last; i++)
+            {
+                meet[Of(set, 0)[i]] = meet[Of(set, 3)[i]] = Side(i, 9.19f, -9.19f);
+                meet[Of(set, 1)[i]] = at[Of(set, 2)[i]];
+            }
+            Turned(meet, $"meet{set + 1}");
+            for (var i = 0; i < 12; i++) pull.Track.Add(new(t + 1.3 + 0.25 * i, new(meet)));
             // The old rots explode. The stack players have walked away by then.
             var later = new Dictionary<uint, Vector2>();
             for (var i = 0; i < 2; i++)
