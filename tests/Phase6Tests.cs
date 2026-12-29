@@ -33,7 +33,13 @@ static class Phase6Tests
         { var f = new Fight(true); f.Of(31656).Miss(H2).At(H2, new(92, 108)); Only("missing from the dive stack", f.Report(), "p6-dive-stack", Sureness.Likely, H2); }
         { var f = new Fight(true); var e = f.Of(31656); e.Hits.Clear(); e.Target(R2).Hit(R2).At(R2, new(85, 115)); Only("the furthest player was far from the stack", f.Report(), "p6-dive-stack", Sureness.Likely, R2); }
 
+        { var f = new Fight(true); f.Of(31655).Target(M1).At(M1, new(107, 107)).At(MT, new(92.8f, 92.8f)); f.Same(31655, OT, new(107.5f, 92.5f)); Quiet("a group at the ring of the second dive is not too close", f.Report()); }
+        { var f = new Fight(true); f.Of(31655).Target(M1).At(M1, new(107, 107)).At(MT, new(88, 88)); Only("the tank is the one too far out, not the group", f.Report(), "p6-dive-far", Sureness.Likely, MT); }
+        { var f = new Fight(true); f.Of(31656).Target(MT).At(MT, new(94, 94)); Quiet("a tank in the right place that got the stack", f.Report()); }
+
         // Auto-attacks.
+        { var f = new Fight(true); f.Autos[1].Target(MT); f.Same(32223, MT, new(100, 84)); f.Same(32223, OT, new(115, 100)); Quiet("OT stood right, MT walked out", f.Report()); }
+        { var f = new Fight(true); f.Autos[1].Target(MT); f.Same(32223, MT, new(100, 84)); f.Same(32223, OT, new(108, 100)); Only("OT inside, both autos on MT", f.Report(), "p6-auto-tank", Sureness.Likely, OT); }
         { var f = new Fight(true); f.Autos[1].Target(R2); f.Same(32223, R2, new(100, 118)); Only("DPS further out than the OT", f.Report(), "p6-auto-far", Sureness.Likely, R2); }
         { var f = new Fight(true); f.Autos[1].Target(R2); f.Same(32223, R2, new(100, 112.5f)); f.Same(32223, OT, new(108, 108)); Only("OT not far enough out", f.Report(), "p6-auto-tank", Sureness.Likely, OT); }
 
@@ -57,7 +63,15 @@ static class Phase6Tests
         { var f = new Fight(true); f.Acts.RemoveAll(a => a.Action == 205); f.Add(f.MeteorAt + 20.5, 31669, 0); Only("no caster LB3", f.Report(), "p6-comets", Sureness.Likely, R2); }
         { var f = new Fight(true); f.Add(f.MeteorAt + 20.5, 31669, 0); Quiet("the caster LB3 was used but did not kill them all", f.Report()); }
 
+        { var f = new Fight(true); foreach (var a in new uint[] { 31667, 31668 }) f.Same(a, M2, new(90, 95)); f.Same(31668, M1, new(85.5f, 100)); f.Of(31667).Miss(M2); Only("lost between stack and flare", f.Report(), "p6-meteor-stack", Sureness.Likely, M2); }
+        { var f = new Fight(true); f.Acts.RemoveAll(a => a.Action == 205); f.Acts.Add(new(f.MeteorAt + 4, M2, 7861, 99, 0)); f.Add(f.MeteorAt + 20.5, 31669, 0); Quiet("late melee LB3 emptied the gauge, the caster is not blamed", f.Report()); }
+        { var f = new Fight(true); f.Acts.RemoveAll(a => a.Action == 205); f.Kill(R2, f.MeteorAt - 20); f.Raise(R2, f.MeteorAt - 10); f.Add(f.MeteorAt + 20.5, 31669, 0); Quiet("a raised caster has no free LB3 left", f.Report()); }
+        { var f = new Fight(true); f.Acts.RemoveAll(a => a.Action == 4244); f.Add(f.MeteorAt + 30.5, 31669, 0); Only("no ranged LB3", f.Report(), "p6-comets", Sureness.Likely, R1); }
+
         // Limit breaks.
+        { var f = new Fight(true); var t = f.Of(31670).T; f.Acts.RemoveAll(a => a.T > t - 8); f.Kill(M1, t); Quiet("the recording of actions stopped early, no verdict about LB3", f.Report()); }
+        { var f = new Fight(true); var t = f.Of(31670).T; f.Acts.RemoveAll(a => a.Action == 4240 && a.T > f.MeteorAt); f.Kill(MT, t - 10); f.Kill(M1, t); Quiet("MT was dead, OT is not blamed for the missing LB3", f.Report()); }
+        { var f = new Fight(true); f.Acts.RemoveAll(a => a.Action == 208); f.Kill(H1, f.DoomAt - 10); f.Kill(R1, f.DoomAt + 6, false); Quiet("H1 was dead, H2 is not blamed for the missing LB3", f.Report()); }
         { var f = new Fight(true); f.Acts.RemoveAll(a => a.Action == 4240 && a.T > f.MeteorAt); f.Kill(M1, f.Of(31670).T); var r = f.Report(); Only("no tank LB3", r, "p6-tank-lb", Sureness.Sure, MT, OT); check("P6 no tank LB3 counts for nobody", r.Faults.Count == 0 && r.Headline == "P6 MAGIC NUMBER | no tank LB3 for Magic Number 1", r); }
         { var f = new Fight(true); f.Acts.Clear(); f.Kill(M1, f.Of(31670).T); Quiet("no recorded actions, no verdict about LB3", f.Report()); }
         { var f = new Fight(true); f.Acts.RemoveAll(a => a.Action == 208); f.Kill(R1, f.DoomAt + 6, false); f.Kill(M1, f.DoomAt + 6, false); Only("no healer LB3", f.Report(), "p6-healer-lb", Sureness.Sure, H1, H2); }
@@ -87,6 +101,7 @@ static class Phase6Tests
         public double MeteorAt = 180, DoomAt;
         public bool Named = true;
         readonly List<PullDeath> deaths = [];
+        readonly List<PullRaise> raises = [];
         readonly List<PullCast> casts = [];
         readonly List<PullStatus> statuses = [];
         readonly List<PullTrack> track = [];
@@ -190,12 +205,15 @@ static class Phase6Tests
             foreach (var e in Effects.Where(e => e.T > t + 1)) e.Hits.Remove(who);
         }
 
+        public void Raise(uint who, double t) => raises.Add(new(t, who));
+
         public WipeReport Report()
         {
             var pull = new Pull { Territory = 1122, Me = H2 };
             foreach (var (p, i) in Party.Select((p, i) => (p, i))) pull.Players.Add(new((uint)i + 1, p.Name + " Test", p.Job));
             foreach (var e in Effects.OrderBy(e => e.T)) pull.Effects.Add(new(e.T, e.Action, "Attack", e.Main, e.Source, [.. e.Hits.Select(h => new PullHit(h, 90_000))], e.Places, Angle: e.Angle));
             pull.Deaths.AddRange(deaths);
+            pull.Raises.AddRange(raises);
             pull.Casts.AddRange(casts);
             pull.Statuses.AddRange(statuses);
             pull.Acts.AddRange(Acts);

@@ -18,7 +18,7 @@ public sealed partial class PullAnalyzer
     private const uint CosmoMemory = 31649, ArrowCast = 31650, ArrowFirst = 31651, ArrowRest = 31652, DiveCast = 31654, DiveBuster = 31655, DiveStack = 31656, CannonCast = 31657, CannonLine = 31658, CannonSpread = 31659,
         ExaCast = 31660, ExaFirst = 31661, ExaRest = 31662, ExaPuddle = 31663, MeteorCast = 31664, MeteorPuddle = 31666, MeteorStack = 31667, MeteorFlare = 31668, MeteorCrash = 31669, MagicNumber = 31670, FinalEnrage = 31648, MeteorSpread = 32699, FlashGale = 32223;
     private const uint MagicNumberDebuff = 3532;
-    private static readonly uint[] TankLb = [199, 4240, 4241, 17105], HealerLb = [208, 4247, 4248, 24859], CasterLb = [205, 4246, 7862, 34867], RangedLb = [4244, 4245, 17106];
+    private static readonly uint[] TankLb = [199, 4240, 4241, 17105], HealerLb = [208, 4247, 4248, 24859], CasterLb = [205, 4246, 7862, 34867], RangedLb = [4244, 4245, 17106], MeleeLb = [202, 4242, 4243, 7861, 24858, 34866];
     private static readonly string[] WindsP6 = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 
     // LPDU spots, in degrees clockwise from north.
@@ -172,7 +172,8 @@ public sealed partial class PullAnalyzer
     /// <summary>The two closest players get a tankbuster each (8y), the furthest gets a stack (6y) for everybody but the tanks.</summary>
     private void Dive(List<PullEffect> set)
     {
-        const float ring = 10.5f; // tanks stand about 8y out, the group about 12y
+        // Tanks stand about 8y out. The group is 12y out for the first dive but only 10y for the second, so in between nobody is clearly wrong.
+        const float ring = 10.5f, close = 9;
         var busters = set.Where(e => e.Action == DiveBuster && players.ContainsKey(e.MainTarget)).ToList();
         var stack = set.FirstOrDefault(e => e.Action == DiveStack);
         var tanks = players.Keys.Where(p => Role(p) == 'T' && Alive(p, set[0].T) && set[0].Positions.ContainsKey(p)).ToList();
@@ -182,11 +183,11 @@ public sealed partial class PullAnalyzer
             {
                 var bait = e.MainTarget;
                 var near = OutP6(e.Positions[bait]);
-                if (near < ring) Add(e.T, Sureness.Likely, [bait], "p6-dive-near", $"{Who(bait)} {Was(bait)} only {near:0}y from the middle and got a Cosmo Dive tankbuster", $"{Nick(bait)} baited a tankbuster, only {near:0}y out", "stand on the edge of the boss, 12y from the middle");
+                if (near < close) Add(e.T, Sureness.Likely, [bait], "p6-dive-near", $"{Who(bait)} {Was(bait)} only {near:0}y from the middle and got a Cosmo Dive tankbuster", $"{Nick(bait)} baited a tankbuster, only {near:0}y out", "stand on the edge of the boss, 12y from the middle");
                 foreach (var tank in tanks.Where(p => busters.All(b => b.MainTarget != p) && OutP6(e.Positions[p]) > ring))
                     Add(e.T, Sureness.Likely, [tank], "p6-dive-far", $"{Who(tank)} {Was(tank)} {OutP6(e.Positions[tank]):0}y from the middle, so the Cosmo Dive tankbuster went to {Who(bait)}", $"{Nick(tank)} too far out, tankbuster went to {Nick(bait)}", "stand inside the boss, 8y from the middle");
             }
-            if (stack != null && tanks.Contains(stack.MainTarget) && stack.Positions.TryGetValue(stack.MainTarget, out var far))
+            if (stack != null && tanks.Contains(stack.MainTarget) && stack.Positions.TryGetValue(stack.MainTarget, out var far) && OutP6(far) > ring)
                 Add(stack.T, Sureness.Likely, [stack.MainTarget], "p6-dive-far", $"{Who(stack.MainTarget)} {Was(stack.MainTarget)} the furthest ({OutP6(far):0}y out) and got the Cosmo Dive stack", $"{Nick(stack.MainTarget)} was the furthest and got the stack", "stand inside the boss, 8y from the middle");
         }
         // Each tankbuster has to hit one player only.
@@ -235,12 +236,12 @@ public sealed partial class PullAnalyzer
             var off = tanks.MaxBy(p => OutP6(e.Positions[p]));
             var (his, tank) = (OutP6(e.Positions[furthest]), OutP6(e.Positions[off]));
             if (his > 14) Add(e.T, Sureness.Likely, [furthest], "p6-auto-far", $"{Who(furthest)} {Was(furthest)} the furthest out ({his:0}y) and got the auto-attack for the OT", $"{Nick(furthest)} stood further out than the OT", "stay inside the boss until both autos are gone");
-            else if (tank < 13.5f) Add(e.T, Sureness.Likely, [off], "p6-auto-tank", $"no tank was the furthest out, so an auto-attack hit {Who(furthest)}; {Who(off)} {Was(off)} {tank:0}y out", $"{Nick(off)} not far enough out, auto hit {Nick(furthest)}", "one tank stands outside the boss, 16y from the middle");
+            else if (tank < 13.5f) Add(e.T, Sureness.Likely, [off], "p6-auto-tank", $"no tank was the furthest out, so an auto-attack hit {Who(furthest)}; {Who(off)} {Was(off)} {tank:0}y out", $"{Nick(off)} not far enough out, auto hit {Nick(furthest)}", "one tank stands outside the boss, 15y from the middle");
         }
         else if (targets.Count == 2 && targets[0] == targets[1] && tanks.Contains(targets[0]) && targets[0] == furthest)
         {
             var other = tanks.First(p => p != furthest);
-            Add(e.T, Sureness.Likely, [other], "p6-auto-tank", $"both auto-attacks hit {Who(furthest)}, because {Who(other)} {Was(other)} not the furthest", $"both autos hit {Nick(furthest)}", "the tank without aggro stands furthest out, 16y from the middle");
+            if (OutP6(e.Positions[other]) < 13.5f) Add(e.T, Sureness.Likely, [other], "p6-auto-tank", $"both auto-attacks hit {Who(furthest)}, because {Who(other)} {Was(other)} not the furthest", $"both autos hit {Nick(furthest)}", "the tank without aggro stands furthest out, 15y from the middle");
         }
     }
 
@@ -313,16 +314,19 @@ public sealed partial class PullAnalyzer
         const float close = 18;
         var flares = set.Where(e => e.Action == MeteorFlare && players.ContainsKey(e.MainTarget) && e.Positions.ContainsKey(e.MainTarget)).DistinctBy(e => e.MainTarget).ToList();
         var marked = flares.Select(e => e.MainTarget).ToList();
+        var astray = new HashSet<uint>();
         if (set.FirstOrDefault(e => e.Action == MeteorStack) is { } stack && marked.Count == 3)
         {
             var group = LivingP6(stack).Where(p => !marked.Contains(p)).ToList();
+            if (group.Count > 2) astray = [.. group.Where(p => Vector2.Distance(stack.Positions[p], CrowdP6(stack, group)) > 6)];
             var south = marked.Any(p => spots[p] == "R1");
             MissingP6(stack, group, "p6-meteor-stack", "the meteor stack", $"no flare on you: stack {(south ? "south, because R1 has a flare" : "north with R1")}");
         }
         foreach (var e in flares)
         {
             var at = e.Positions[e.MainTarget];
-            var near = LivingP6(e).Where(p => p != e.MainTarget && Vector2.Distance(e.Positions[p], at) < close).ToList();
+            // Somebody who is lost between the stack and the flares does not make it the flare's fault.
+            var near = LivingP6(e).Where(p => p != e.MainTarget && !astray.Contains(p) && Vector2.Distance(e.Positions[p], at) < close).ToList();
             if (near.Count == 0) continue;
             if (OutP6(at) < 15 && spots[e.MainTarget] != "R1") // R1 cannot move during the limit break
                 Add(e.T, Sureness.Likely, [e.MainTarget], "p6-flare", $"{Whose(e.MainTarget)} flare was only {Vector2.Distance(e.Positions[near.MinBy(p => Vector2.Distance(e.Positions[p], at))], at):0}y from {Names(near)}", $"{Own(e.MainTarget)} flare too close to {Nicks(near)}", "take the flare to the wall, on a side without the group");
@@ -331,8 +335,14 @@ public sealed partial class PullAnalyzer
         }
     }
 
-    /// <summary>Whether actions of this player were recorded around this time, so a missing one means it was not used.</summary>
-    private bool ActingP6(uint id, double t) => pull.Acts.Any(a => a.Who == id && a.T <= t && a.T > t - 25);
+    /// <summary>Whether actions of this player were recorded before this time and the recording was still going, so a missing one means it was not used.</summary>
+    private bool ActingP6(uint id, double t) => pull.Acts.Any(a => a.Who == id && a.T <= t && a.T > t - 25) && pull.Acts.Any(a => Math.Abs(a.T - t) < 3);
+    /// <summary>Alive the whole phase. A death takes the free limit break away, and then the death is the reason.</summary>
+    private bool UnbrokenP6(uint id, double t)
+    {
+        var start = pull.Effects.FirstOrDefault(e => e.Action == CosmoMemory)?.T ?? t - 200;
+        return Alive(id, t) && !pull.Deaths.Any(d => d.Id == id && d.T > start - 0.3 && d.T < t - 0.3);
+    }
     private List<PullAct> UsedP6(uint[] actions, double from, double to) => [.. pull.Acts.Where(a => actions.Contains(a.Action) && a.T >= from && a.T <= to && players.ContainsKey(a.Who)).OrderBy(a => a.T)];
     private bool DeadlyP6(double from, double to) => pull.Sim || pull.Deaths.Any(d => d.T >= from && d.T <= to);
 
@@ -343,15 +353,17 @@ public sealed partial class PullAnalyzer
         var small = e.T - cast.T < 25;
         var (role, ids, what) = small ? ('C', CasterLb, "small meteors") : ('R', RangedLb, "two big meteors");
         var late = players.Keys.Where(p => Role(p) == role).ToList();
-        if (late.Count != 1 || !Alive(late[0], e.T) || !ActingP6(late[0], e.T) || UsedP6(ids, cast.T, e.T).Count > 0) return;
+        // A melee LB3 after the cast started leaves the gauge empty, which is not the fault of whoever is next.
+        if (UsedP6(MeleeLb, cast.T, e.T).Count > 0 || !small && UsedP6(CasterLb, cast.T, e.T) is var before && (before.Count == 0 || before[0].T > cast.T + 16)) return;
+        if (late.Count != 1 || !UnbrokenP6(late[0], e.T) || !ActingP6(late[0], e.T) || UsedP6(ids, cast.T, e.T).Count > 0) return;
         Add(e.T, Sureness.Likely, [late[0]], "p6-comets", $"the {what} fell, because {Who(late[0])} did not use LB3", $"no LB3 from {Nick(late[0])} on the {what}", small ? "LB3 as soon as you stand on your spot, in the middle of the arena" : "LB3 from north to south right after the second spread");
     }
 
     /// <summary>Tank LB3 lasts 8 seconds. LPDU: one tank for Cosmo Memory and the first Magic Number, the other for the second.</summary>
     private void TankLimitBreak(PullEffect e, string what, int number)
     {
-        var tanks = players.Keys.Where(p => Role(p) == 'T' && Alive(p, e.T)).ToList();
-        if (tanks.Count == 0 || tanks.Any(p => !ActingP6(p, e.T)) || !DeadlyP6(e.T - 0.5, e.T + 3)) return;
+        var tanks = players.Keys.Where(p => Role(p) == 'T' && UnbrokenP6(p, e.T)).ToList();
+        if (tanks.Count != 2 || tanks.Any(p => !ActingP6(p, e.T)) || !DeadlyP6(e.T - 0.5, e.T + 3)) return;
         var used = UsedP6(TankLb, e.T - 12, e.T + 3);
         if (used.Count == 0)
             Add(e.T, Sureness.Sure, [.. tanks], "p6-tank-lb", $"no tank used LB3 for {what}", $"no tank LB3 for {what}", number < 1 ? "one tank presses LB3 as soon as the cast starts, MT by plan" : "one tank presses LB3 as soon as the cast starts, OT by plan");
@@ -366,8 +378,8 @@ public sealed partial class PullAnalyzer
         if (debuffs.Count == 0) return;
         var (on, all) = (debuffs.Min(s => s.T), debuffs.Max(s => s.T));
         var killed = pull.Deaths.Where(d => d.T > on + 4 && d.T < on + 9 && debuffs.Any(s => s.Who == d.Id)).Select(d => (double?)d.T).Min();
-        var healers = players.Keys.Where(p => Role(p) == 'H' && Alive(p, on)).ToList();
-        if (killed is not { } end || healers.Count == 0 || healers.Any(p => !ActingP6(p, end))) return;
+        var healers = players.Keys.Where(p => Role(p) == 'H' && UnbrokenP6(p, on + 4)).ToList();
+        if (killed is not { } end || healers.Count != 2 || healers.Any(p => !ActingP6(p, end))) return;
         var used = UsedP6(HealerLb, hit - 6, end + 1);
         if (used.Count == 0)
             Add(end, Sureness.Sure, [.. healers], "p6-healer-lb", $"no healer used LB3 on the Magic Number {number + 1} debuff", $"no healer LB3 for Magic Number {number + 1}", number == 0 ? "H1 uses LB3 as soon as the debuff shows up" : "H2 uses LB3 as soon as the debuff shows up");
