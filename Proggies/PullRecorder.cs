@@ -175,14 +175,15 @@ public sealed unsafe class PullRecorder : IDisposable
 
     private PullTrack Snapshot(List<IPlayerCharacter> party)
     {
-        var foes = Foes().ToList();
+        var actors = Actors().ToList();
         var tethers = new List<PullTether>();
-        foreach (var who in party.Cast<IBattleChara>().Concat(foes))
+        // Clones nobody can target have tethers too.
+        foreach (var who in party.Cast<IBattleChara>().Concat(actors))
             foreach (ref var t in ((Character*)who.Address)->Vfx.Tethers)
                 if (t.Id != 0 && t.TargetId.ObjectId is not (0 or 0xE0000000)) tethers.Add(new(who.EntityId, t.TargetId.ObjectId, t.Id));
         return new(Now, party.ToDictionary(p => p.EntityId, p => new Vector2(MathF.Round(p.Position.X, 1), MathF.Round(p.Position.Z, 1))),
             party.ToDictionary(p => p.EntityId, Health), tethers.Count > 0 ? tethers : null,
-            Actors().ToDictionary(f => f.EntityId, f => new PullFoe(MathF.Round(f.Position.X, 1), MathF.Round(f.Position.Z, 1), MathF.Round(f.Rotation, 2), Health(f), !f.IsTargetable, MathF.Round(f.Position.Y, 1))),
+            actors.ToDictionary(f => f.EntityId, f => new PullFoe(MathF.Round(f.Position.X, 1), MathF.Round(f.Position.Z, 1), MathF.Round(f.Rotation, 2), Health(f), !f.IsTargetable, MathF.Round(f.Position.Y, 1))),
             party.ToDictionary(p => p.EntityId, p => MathF.Round(p.Rotation, 2)),
             party.Any(p => Math.Abs(p.Position.Y - pull!.Height) > 0.05f) ? party.ToDictionary(p => p.EntityId, p => MathF.Round(p.Position.Y, 2)) : null);
     }
