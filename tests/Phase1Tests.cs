@@ -16,6 +16,9 @@ static class Phase1Tests
         Cones(check);
         Lasers(check);
         Groups(check);
+        Baits(check);
+        Swaps(check);
+        Reach(check);
         {
             var pull = new Sim().Build();
             pull.Track.Add(new(127.5, [], Foes: new() { [90] = new(100, 100, 0, 4), [91] = new(100, 100, 0, 100, true) }));
@@ -57,6 +60,66 @@ static class Phase1Tests
         pull = Tanks(900000, 0); pull.Deaths.Add(new(125, 1));
         r = Report(pull); check("tank cones: a death long after them is something else", r.Mistakes.Count == 0, r);
         r = Report(Tanks(900000, 0, sim: true)); check("tank cones: in the sim the damage counts, nobody dies there", r.Faults.SequenceEqual([new Fault("Max Test", "invuln")]), r);
+    }
+
+    /// <summary>The cones aim at the two farthest players. Everybody stands where LPDU wants them, apart from one.</summary>
+    static void Baits(Action<string, bool, WipeReport> check)
+    {
+        WipeReport Aimed(float tank, float melee, uint? dead = null)
+        {
+            var pull = new Sim().Build();
+            var at = new Dictionary<uint, Vector2> { [1] = On(0, tank), [2] = On(2, 15), [3] = On(235, melee), [4] = On(122), [5] = On(200), [6] = On(160), [7] = On(270), [8] = On(88) };
+            if (dead is { } who) pull.Deaths.Add(new(100, who));
+            pull.Effects.Add(new(108.8, 31504, "Diffuse Wave Cannon Kyrios", 0, new(100, 100), [new(3, 80000), new(5, 80000)], at));
+            return Report(pull);
+        }
+        var r = Aimed(15, 17); check("tank cone: a melee outside the hitbox pulled it", r.Mistakes is [{ Kind: "cone-bait", Who: [3] }], r);
+        r = Aimed(6, 11); check("tank cone: on the tank who stood too close, not on the melee in the right place", r.Mistakes is [{ Kind: "cone-tank", Who: [1], Sure: Sureness.Likely }] && r.Faults.Count == 1, r);
+        r = Aimed(6, 11, 1); check("tank cone: nobody's fault when a tank is dead", r.Mistakes is [{ Kind: "cone-dead", Who: [] }] && r.Faults.Count == 0, r);
+    }
+
+    /// <summary>Two in a group share a number, so the first of them swaps. Sharing a line proves that one of them is wrong, and the others in it show which one.</summary>
+    static void Swaps(Action<string, bool, WipeReport> check)
+    {
+        // MT and M1 are both number 3, OT and R2 both 4: MT goes south, OT goes north. North is then M1 R1 H1 OT, south M2 R2 H2 MT.
+        Dictionary<uint, int> number = new() { [1] = 3, [3] = 3, [5] = 1, [7] = 2, [2] = 4, [6] = 4, [4] = 1, [8] = 2 };
+        WipeReport Line(uint[] north, uint[] south)
+        {
+            var pull = new Pull { Territory = 1122, Me = 7 };
+            var made = new Sim().Build();
+            pull.Players.AddRange(made.Players); pull.Effects.AddRange(made.Effects); pull.Numbers.AddRange([made.Numbers[0], new(70, number)]);
+            foreach (var hit in new[] { north, south }) pull.Effects.Add(new(82, 31503, "Condensed Wave Cannon Kyrios", 0, new(100, 100), [.. hit.Select(h => new PullHit(h, 20000))], []));
+            return Report(pull);
+        }
+        var r = Line([3, 7, 2], [1, 6, 8]); check("swaps: both groups right", r.Mistakes.Count == 0, r);
+        r = Line([1, 3, 7, 2], [6, 8]); check("swaps: the tank stayed", r.Mistakes.Any(m => m is { Kind: "swap-missed", Who: [1], Sure: Sureness.Likely }) && r.Faults.All(f => f.Name == "Max Test"), r);
+        r = Line([7, 2], [1, 3, 6, 8]); check("swaps: the tank swapped and the melee went along", r.Mistakes.Any(m => m is { Kind: "line-side", Who: [3], Sure: Sureness.Likely }) && r.Faults.All(f => f.Name == "Mia Test"), r);
+    }
+
+    static void Reach(Action<string, bool, WipeReport> check)
+    {
+        // Round 1: towers north and south, number 1 soaks (5 north, 7 south), number 3 has the tethers (4 east, 1 west). 3 and 8 wait behind the north tower.
+        WipeReport Blast(double angle, uint[] hit)
+        {
+            var pull = new Sim().Build();
+            for (var i = 0; i < pull.Effects.Count; i++)
+                if (pull.Effects[i] is { T: < 21, Action: 31498, MainTarget: 4 } e)
+                {
+                    var at = new Dictionary<uint, Vector2>(e.Positions) { [4] = On(angle, 16), [3] = On(350, 17), [8] = On(346, 17) };
+                    pull.Effects[i] = e with { Hits = [.. hit.Append(4u).Select(h => new PullHit(h, 50000))], Positions = at };
+                }
+            return Report(pull);
+        }
+        var r = Blast(90, [3]); check("tether: at a free side, so it is on whoever came close", r.Mistakes is [{ Kind: "tether-near", Who: [3] }], r);
+        r = Blast(50, [3, 8]); check("tether: far from the free side, not on those who wait behind the tower", r.Mistakes is [{ Kind: "tether-side", Who: [4], Tip: "take it straight east" }], r);
+        r = Blast(50, [5, 3, 8]); check("tether: it also hit the tower", r.Mistakes is [{ Kind: "tether-short", Who: [4], Tip: "take it straight east" }], r);
+        r = Blast(5, [5, 3, 8]); check("tether: at a tower, one mistake for one player", r.Mistakes is [{ Kind: "tether-side", Who: [4] }], r);
+
+        var s = new Sim { Extra = (4, 5, 1) }; // number 1, soaked long ago
+        var pull = s.Build();
+        for (var i = 0; i < pull.Effects.Count; i++)
+            if (pull.Effects[i] is { Action: 31492 } e && e.Hits.Length > 1) pull.Effects[i] = e with { Hits = [.. e.Hits.Select(h => h.Id == 5 ? h with { Damage = 0 } : h)] };
+        r = Report(pull); check("tower: someone without Looper takes no damage there, no mistake", r.Mistakes.Count == 0, r);
     }
 
     static void Lasers(Action<string, bool, WipeReport> check)

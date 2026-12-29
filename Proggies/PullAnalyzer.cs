@@ -272,7 +272,8 @@ public sealed partial class PullAnalyzer
         var soaked = towers.Where(t => t.Hits.Length > 0).ToList();
         var intruded = new HashSet<int>();
         foreach (var t in soaked)
-            foreach (var h in t.Hits.Where(h => number.GetValueOrDefault(h.Id) is var n && n != 0 && n != turn))
+            // Whoever soaked in an earlier round takes 0 damage and no debuff in a later tower, as a recorded pull shows, so that is no mistake.
+            foreach (var h in t.Hits.Where(h => number.GetValueOrDefault(h.Id) is var n && n != 0 && n != turn && !(n < turn && h.Damage == 0)))
             {
                 intruded.Add(Side(t));
                 Add(at, Sureness.Sure, [h.Id], "tower-number", $"{Who(h.Id)} had number {number[h.Id]} but stood in a number {turn} tower", $"{Nick(h.Id)} took a number {turn} tower, but had number {number[h.Id]}", t.Hits.Any(x => pair.Contains(x.Id)) ? "wait behind the tower, not in it" : "check your number before you soak");
@@ -372,9 +373,20 @@ public sealed partial class PullAnalyzer
             }
             // Whoever stands in their own tower is in the right place.
             var soaking = others.Where(o => towers.Any(t => t.Hits.Any(h => h.Id == o))).ToList();
-            if (distance < 12) Add(b.T, Sureness.Likely, [holder], "tether-short", $"{Who(holder)} {Was(holder)} only {distance:0}y out with the tether and hit {Names(others)}", $"{Own(holder)} tether was only {distance:0}y out", "run it out to 15y");
-            else if (soaking.Count == others.Count) Add(b.T, Sureness.Likely, [holder], "tether-short", $"{Whose(holder)} tether was too close to the tower and hit {Names(others)}", $"{Own(holder)} tether hit {Nicks(others)} in the tower", "run it farther from the tower");
-            else Add(b.T, Sureness.Likely, [.. others.Except(soaking)], "tether-near", $"{Names(others.Except(soaking))} stood within 15y of {Whose(holder)} tether", $"{Nicks(others.Except(soaking))} too close to {Own(holder)} tether", sides.Count == 2 ? $"wait by the {Cardinals[sides[0]]} and {Cardinals[sides[1]]} towers, 15y away from tethers" : "stay 15y away from tethers");
+            if (distance < 12)
+            {
+                Add(b.T, Sureness.Likely, [holder], "tether-short", $"{Who(holder)} {Was(holder)} only {distance:0}y out with the tether and hit {Names(others)}", $"{Own(holder)} tether was only {distance:0}y out", "run it out to 15y");
+                continue;
+            }
+            // A tether that is far from both free sides reaches people who wait in the right place, so it is not on them.
+            var free = sides.Count == 2 ? Free(sides).MinBy(c => Off(spotOf[holder], c)) : -1;
+            var astray = free >= 0 && Off(spotOf[holder], free) > 25;
+            if (!mistakes.Any(m => m.Kind == "tether-side" && m.Who.Contains(holder) && Math.Abs(m.T - b.T) < 1))
+            {
+                if (soaking.Count > 0) Add(b.T, Sureness.Likely, [holder], "tether-short", $"{Whose(holder)} tether was too close to the tower and hit {Names(soaking)}", $"{Own(holder)} tether hit {Nicks(soaking)} in the tower", astray ? $"take it straight {Cardinals[free]}" : "run it farther from the tower");
+                else if (astray) Add(b.T, Sureness.Likely, [holder], "tether-side", $"{Whose(holder)} tether was not at a side without a tower and hit {Names(others)}", $"{Own(holder)} tether was too close to the group", $"take it straight {Cardinals[free]}");
+            }
+            if (!astray && soaking.Count < others.Count) Add(b.T, Sureness.Likely, [.. others.Except(soaking)], "tether-near", $"{Names(others.Except(soaking))} stood within 15y of {Whose(holder)} tether", $"{Nicks(others.Except(soaking))} too close to {Own(holder)} tether", sides.Count == 2 ? $"wait by the {Cardinals[sides[0]]} and {Cardinals[sides[1]]} towers, 15y away from tethers" : "stay 15y away from tethers");
         }
     }
 
@@ -461,7 +473,7 @@ public sealed partial class PullAnalyzer
     /// </summary>
     private void Invulns(List<PullEffect> cones)
     {
-        const int hurts = 200_000; // the second of a pair does far more than the first
+        var hurts = pull.Sim ? 20_000 : 200_000; // the second of a pair does far more than the first; the sim leaves that out
         if (cones.Count == 0) return;
         bool Died(uint id, double t) => pull.Deaths.Any(d => d.Id == id && d.T > t - 0.3 && d.T < t + 1.5);
         bool Up(PullEffect e, PullHit h) => Role(h.Id) == 'T' && (h.Damage == 0 || h.Damage > hurts && !pull.Sim && !Died(h.Id, e.T));
@@ -511,7 +523,9 @@ public sealed partial class PullAnalyzer
             var hit = m.Kind == "puddle" && Math.Abs(m.T - puddle.T) < 0.05 && puddle.Hits.Any(h => m.Who.Contains(h.Id));
             var missed = m.Kind is "line-missing" or "flame" && m.T > drop + 0.5 && m.T < puddle.T + after;
             if (!hit && !missed) continue;
-            var blocked = m.Who.Where(p => group.Contains(p) && (hit || pull.Track.Any(t => t.T >= drop && t.T <= Math.Min(m.T, puddle.T + 0.5) && t.At.TryGetValue(p, out var at) && Vector2.Distance(at, place) < reach))).ToList();
+            // Whoever stood in the other line stack was not held up by a puddle.
+            bool Elsewhere(uint p) => m.Kind == "line-missing" && pull.Effects.Any(e => e.Action == LineStack && Math.Abs(e.T - m.T) < 1 && e.Hits.Any(h => h.Id == p));
+            var blocked = m.Who.Where(p => group.Contains(p) && !Elsewhere(p) && (hit || pull.Track.Any(t => t.T >= drop && t.T <= Math.Min(m.T, puddle.T + 0.5) && t.At.TryGetValue(p, out var at) && Vector2.Distance(at, place) < reach))).ToList();
             if (blocked.Count == 0) continue;
             if (blocked.Count == m.Who.Length) mistakes[i] = m with { Sure = Sureness.Unsure }; // not their fault, so not counted
             if (mistakes.Any(x => x.Kind == "puddle-front" && x.Who.Contains(owner) && Math.Abs(x.T - m.T) < 1)) continue;
@@ -535,7 +549,15 @@ public sealed partial class PullAnalyzer
     {
         var far = cone.Positions.Where(p => players.ContainsKey(p.Key) && Alive(p.Key, cone.T)).OrderByDescending(p => Vector2.Distance(p.Value, Center)).Take(2).Select(p => p.Key).ToList();
         var bait = far.Where(eaten.Contains).ToList();
-        if (bait.Count > 0) Add(cone.T, Sureness.Likely, [.. bait], "cone-bait", $"{Names(bait)} stood farther out than a tank and pulled a tank cone onto {Names(eaten)}", $"{Nicks(bait)} stood too far out and pulled a tank cone", "stay closer to the boss than the tanks");
+        float Out(uint p) => cone.Positions.TryGetValue(p, out var at) ? Vector2.Distance(at, Center) : 99;
+        var tanks = players.Keys.Where(p => Role(p) == 'T').ToList();
+        var dead = tanks.Where(p => !Alive(p, cone.T)).ToList();
+        var inside = tanks.Except(dead).Where(p => !far.Contains(p) && Out(p) < 12).ToList();
+        if (bait.Count > 0 && dead.Count > 0)
+            Add(cone.T, Sureness.Sure, [], "cone-dead", $"{Names(dead)} {(dead.Count > 1 ? "were" : Was(dead[0]))} already dead, so a tank cone went to {Names(bait)}", $"tank cone went to {Nicks(bait)}, {Nicks(dead)} {(dead.Count > 1 ? "were" : Was(dead[0]))} dead", "");
+        else if (bait.Count > 0 && inside.Count > 0 && bait.All(p => Out(p) < 12.5f)) // the party was inside the hitbox, where it belongs
+            Add(cone.T, Sureness.Likely, [.. inside], "cone-tank", $"{Names(inside)} {(inside.Count > 1 ? "were" : Was(inside[0]))} not far enough out, so a tank cone went to {Names(bait)}", $"{Nicks(inside)} stood too close to the boss, a tank cone went to {Nicks(bait)}", "stand north outside the hitbox, farther out than everybody else");
+        else if (bait.Count > 0) Add(cone.T, Sureness.Likely, [.. bait], "cone-bait", $"{Names(bait)} stood farther out than a tank and pulled a tank cone onto {Names(eaten)}", $"{Nicks(bait)} stood too far out and pulled a tank cone", "stay closer to the boss than the tanks");
         else Add(cone.T, Sureness.Sure, [.. eaten], "cone", $"{Names(eaten)} stood in a tank cone", $"{Nicks(eaten)} stood in a tank cone", "leave those to the tanks");
     }
 
@@ -584,12 +606,23 @@ public sealed partial class PullAnalyzer
         if (players.Count != 8 || guessed.Count > 0 || number.Count != 8) return null;
         var home = groups.Select(g => players.Keys.Where(p => g.Contains(spots[p])).ToList()).ToArray();
         var teams = home.Select(t => t.ToList()).ToArray();
+        // The groups when the first in the order swaps in every pair.
+        var swapped = home.SelectMany((t, i) => t.GroupBy(p => number[p]).Where(g => g.Count() == 2).Select(g => g.MinBy(p => Array.IndexOf(groups[i], spots[p])))).ToHashSet();
+        var planned = home.Select((t, i) => t.Where(p => !swapped.Contains(p)).Concat(home[1 - i].Where(swapped.Contains)).ToList()).ToArray();
         for (var i = 0; i < 2; i++)
             foreach (var same in home[i].GroupBy(p => number[p]).Where(g => g.Count() == 2))
             {
                 var pair = same.OrderBy(p => Array.IndexOf(groups[i], spots[p])).ToArray();
                 var together = lines.FirstOrDefault(l => pair.All(p => l.Hits.Any(h => h.Id == p)));
-                if (together != null) Add(together.T, Sureness.Likely, [pair[0]], "swap-missed", $"{Names(pair)} were both number {same.Key} in the same group; {Who(pair[0])} should have swapped", $"{Nick(pair[0])} should have swapped groups", "swap groups when you share a number");
+                if (together != null)
+                {
+                    // Whoever shares that line belongs to the group standing there, so the one of the pair who does not is wrong.
+                    var others = together.Hits.Select(h => h.Id).Where(p => players.ContainsKey(p) && !pair.Contains(p)).ToList();
+                    var (stay, gone) = (others.Count(planned[i].Contains), others.Count(planned[1 - i].Contains));
+                    var why = $"{Names(pair)} were both number {same.Key} in the same group";
+                    if (gone > stay) Add(together.T, Sureness.Likely, [pair[1]], "line-side", $"{why}, and both went to the other one; {Who(pair[1])} should have stayed", $"{Nick(pair[1])} should not have swapped groups", "stay with your group, the other one swaps");
+                    else Add(together.T, gone == stay ? Sureness.Unsure : Sureness.Likely, [pair[0]], "swap-missed", $"{why}; {Who(pair[0])} should have swapped", $"{Nick(pair[0])} should have swapped groups", "swap groups when you share a number");
+                }
                 // The other one swapping instead works just as well.
                 var other = home[1 - i].Where(p => !home[1 - i].Any(q => q != p && number[q] == number[p])).ToList();
                 int Visits(uint p) => lines.Where(l => l.Hits.Any(h => h.Id == p)).Sum(l => l.Hits.Count(h => other.Contains(h.Id)));
