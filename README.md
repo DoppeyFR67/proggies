@@ -96,20 +96,34 @@ It also watches [**Simulant LPDU**](https://github.com/DoppeyFR67/simulant-lpdu)
 
 ## 🤖 For AI agents
 
-You are setting this up for your user, on their PC. Steps marked **(user)** happen inside the game, so tell them what to click and wait.
+**Do the whole setup yourself, start to finish.** Don't hand your user a list of things to click.
 
-**Rules**
+**What you need**
 
-- Tell them first, in one sentence, that this is a third-party tool the game's terms don't allow. Go on only if they're fine with that.
+- **PC control** (computer use) for the game window. Dalamud's windows are drawn inside the game, so take a screenshot, click and type like a person would. The game has to run windowed or borderless.
+- [**ffxiv-mcp**](https://github.com/DoppeyFR67/ffxiv-mcp), if they have it, makes it quicker: `ffxiv_state` tells you whether they're in a duty or a fight, and `ffxiv_command` runs the slash commands without typing into chat.
+
+**Before you start**
+
+- Tell them in one sentence that this is a third-party tool the game's terms don't allow. Go on once they're fine with it.
+- Check that they aren't in a duty or a fight. If they are, wait. You need the screen for about a minute.
 - **Don't edit Dalamud's config files** to add the repository. The game overwrites them while it runs, and a broken file can reset all their plugins.
-- Don't interrupt them in a duty. Installing takes a minute between pulls or in town.
 
 **Steps**
 
-1. **(user)** Start the game through XIVLauncher with Dalamud on. If `/xlplugins` opens a window, it works.
-2. **(user)** Follow steps 1 to 4 of [Get it running](#-get-it-running). Give them the repository link as one line to copy.
-3. **(user)** Check that `/proggies` opens a window with the tabs **Fails**, **Spots**, **Pulls** and **Settings**.
-4. If they use Simulant LPDU, update it to the latest version, so the bots follow LPDU in every phase.
+1. Run `/xlplugins`. If no window opens, the game wasn't started through XIVLauncher with Dalamud on. Restart it that way. They only have to enter their own password.
+2. Run `/xlsettings`, open **Experimental**, put this into the empty line under **Custom Plugin Repositories**, click **+**, then **Save and Close**:
+
+```
+https://raw.githubusercontent.com/DoppeyFR67/proggies/main/repo.json
+```
+
+3. In `/xlplugins` search for **Proggies**, click **Install**, and wait until it says it is installed.
+4. Run `/proggies`. A window with the tabs **Fails**, **Spots**, **Pulls** and **Settings** means it works.
+5. Open **Spots** while they are in their party. Ask who plays what if you don't know, and drag everybody into place.
+6. If they use Simulant LPDU, update that too.
+
+Then tell them it's done, and that they'll get two chat lines after the next wipe.
 
 **If something is off**
 
